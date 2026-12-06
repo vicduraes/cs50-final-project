@@ -6,7 +6,7 @@ PY      := .venv/bin/python
 PORT    ?= 8000
 
 .DEFAULT_GOAL := help
-.PHONY: help setup env dev migrate revision downgrade test db-reset
+.PHONY: help setup env dev migrate revision downgrade test seed db-reset
 
 help: ## List available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ downgrade: ## Revert the last migration
 
 test: ## Run the test suite (pytest)
 	$(PY) -m pytest -q
+
+seed: ## Add sample entries: make seed email=you@gmail.com [fresh=1]
+	$(PY) -m app.seed $(if $(email),--email $(email),) $(if $(fresh),--fresh,)
 
 db-reset: ## DELETE culturetrack.db and recreate the tables (dev only!)
 	@read -p "This deletes all local data. Continue? [y/N] " r && [ "$$r" = "y" ]
