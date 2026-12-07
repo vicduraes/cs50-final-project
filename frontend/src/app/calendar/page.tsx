@@ -1,101 +1,120 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { MOCK_ENTRIES } from "@/mocks/entries";
-import { CATEGORY_LABELS } from "@/types/entry";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
-import { BottomNav } from "@/components/layout/BottomNav";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { DayDrawer } from "@/components/calendar/DayDrawer";
+import { MonthCalendar } from "@/components/calendar/MonthCalendar";
+import { AppShell } from "@/components/layout/AppShell";
+import { Card } from "@/components/ui";
+import { CATEGORY_STYLE } from "@/lib/category-style";
+import { useEntries } from "@/lib/entries-store";
+import { todayISO } from "@/lib/utils";
+import { CATEGORY_LABELS, CulturalEntry, EntryCategory } from "@/types/entry";
 
-const WEEK_DAYS = ["S", "M", "T", "W", "T", "F", "S"];
+interface MonthCursor {
+  year: number;
+  month: number; // 0-11
+}
 
 export default function CalendarPage() {
-  const [selectedDay, setSelectedDay] = useState<number>(11);
-  const days = Array.from({ length: 30 }, (_, i) => i + 1);
+  const { entries, isLoading } = useEntries();
+  // Começa nulo e é preenchido no cliente: evita divergência de hidratação com a data do build.
+  const [cursor, setCursor] = useState<MonthCursor | null>(null);
+  const [today, setToday] = useState("");
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  const formatDate = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
-  const dayEntries = MOCK_ENTRIES.filter((e) => e.date === formatDate(selectedDay));
+  useEffect(() => {
+    const now = new Date();
+    setCursor({ year: now.getFullYear(), month: now.getMonth() });
+    setToday(todayISO());
+  }, []);
+
+  const entriesByDate = useMemo(() => {
+    const map: Record<string, CulturalEntry[]> = {};
+    for (const entry of entries) (map[entry.date] ??= []).push(entry);
+    return map;
+  }, [entries]);
+
+  const monthEntries = useMemo(() => {
+    if (!cursor) return {};
+    const prefix = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}-`;
+    return Object.fromEntries(Object.entries(entriesByDate).filter(([date]) => date.startsWith(prefix)));
+  }, [entriesByDate, cursor]);
+
+  const monthCounts = useMemo(() => {
+    const counts = {} as Record<EntryCategory, number>;
+    for (const list of Object.values(monthEntries)) {
+      for (const e of list) counts[e.category] = (counts[e.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [monthEntries]);
+
+  const shiftMonth = (delta: number) =>
+    setCursor((prev) => {
+      if (!prev) return prev;
+      const d = new Date(prev.year, prev.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+
+  const closeDrawer = useCallback(() => setSelectedDate(null), []);
 
   return (
-    <div className="mx-auto min-h-screen max-w-md pb-24">
-      <header className="border-b border-paper-border px-5 py-6">
-        <span className="text-xs font-semibold uppercase tracking-wider text-accent">
-          Timeline
-        </span>
-        <div className="mt-1 flex items-center justify-between">
-          <h1 className="font-serif text-2xl font-bold text-ink">November 2026</h1>
-          <div className="flex gap-2 text-sm text-ink-muted">
-            <button className="rounded-lg border border-paper-border px-2.5 py-1">‹</button>
-            <button className="rounded-lg border border-paper-border px-2.5 py-1">›</button>
-          </div>
-        </div>
+    <AppShell>
+      <header className="border-b border-paper-border px-5 py-6 md:border-0 md:px-8 md:pb-2 md:pt-8">
+        <span className="text-xs font-semibold uppercase tracking-wider text-accent">Timeline</span>
+        <h1 className="mt-1 font-serif text-2xl font-bold text-ink md:text-3xl">Calendar</h1>
       </header>
 
-      <main className="px-5 pt-5">
-        <Card>
-          <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-ink-subtle">
-            {WEEK_DAYS.map((d, idx) => (
-              <div key={idx} className="py-1">{d}</div>
-            ))}
-          </div>
-
-          <div className="mt-2 grid grid-cols-7 gap-1 text-center">
-            {days.map((day) => {
-              const hasEntry = MOCK_ENTRIES.some((e) => e.date === formatDate(day));
-              const isSelected = selectedDay === day;
-
-              return (
-                <button
-                  key={day}
-                  onClick={() => setSelectedDay(day)}
-                  className={`flex h-10 flex-col items-center justify-center rounded-xl text-sm transition ${
-                    isSelected
-                      ? "bg-brand font-bold text-white"
-                      : "text-ink hover:bg-paper-subtle"
-                  }`}
-                >
-                  <span>{day}</span>
-                  {hasEntry && (
-                    <span
-                      className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
-                        isSelected ? "bg-white" : "bg-accent"
-                      }`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </Card>
-
-        <section className="mt-6 flex flex-col gap-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            Entries on November {selectedDay}
-          </h2>
-
-          {dayEntries.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-paper-border p-6 text-center text-sm text-ink-subtle">
-              No cultural activities logged on this day.
-            </p>
+      <main className="grid gap-5 px-5 pt-5 md:px-8 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          {!cursor || isLoading ? (
+            <div className="h-96 animate-pulse rounded-2xl bg-paper-subtle" aria-busy="true" />
           ) : (
-            dayEntries.map((entry) => (
-              <Link key={entry.id} href={`/entries/${entry.id}`}>
-                <Card>
-                  <CardHeader>
-                    <Badge variant={entry.category} className="w-fit">
-                      {CATEGORY_LABELS[entry.category]}
-                    </Badge>
-                    <CardTitle className="mt-1">{entry.title}</CardTitle>
-                  </CardHeader>
-                  <CardContent>{entry.creatorOrVenue}</CardContent>
-                </Card>
-              </Link>
-            ))
+            <MonthCalendar
+              year={cursor.year}
+              month={cursor.month}
+              entriesByDate={monthEntries}
+              selectedDate={selectedDate}
+              today={today}
+              onSelectDate={setSelectedDate}
+              onPrevMonth={() => shiftMonth(-1)}
+              onNextMonth={() => shiftMonth(1)}
+              onToday={() => {
+                const now = new Date();
+                setCursor({ year: now.getFullYear(), month: now.getMonth() });
+                setToday(todayISO());
+              }}
+            />
           )}
-        </section>
+        </div>
+
+        <Card className="h-fit">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">Legend</h2>
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5 lg:grid-cols-1">
+            {(Object.keys(CATEGORY_LABELS) as EntryCategory[]).map((cat) => (
+              <li key={cat} className="flex items-center gap-2.5 text-sm text-ink">
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border text-base ${CATEGORY_STYLE[cat].cell}`}
+                  aria-hidden
+                >
+                  {CATEGORY_STYLE[cat].icon}
+                </span>
+                <span className="flex-1">{CATEGORY_LABELS[cat]}</span>
+                <span className="text-xs font-semibold text-ink-subtle">{monthCounts[cat] ?? 0}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 text-xs leading-relaxed text-ink-subtle">
+            Each day shows the type of your first entry. A number badge means more than one. Tap a day to see them.
+          </p>
+        </Card>
       </main>
 
-      <BottomNav />
-    </div>
+      <DayDrawer
+        open={selectedDate !== null}
+        date={selectedDate}
+        entries={selectedDate ? entriesByDate[selectedDate] ?? [] : []}
+        onClose={closeDrawer}
+      />
+    </AppShell>
   );
 }

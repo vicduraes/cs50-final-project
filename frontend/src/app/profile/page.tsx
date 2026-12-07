@@ -1,69 +1,117 @@
 "use client";
 
+import { useState } from "react";
 import { signOut, useSession } from "next-auth/react";
-import { MOCK_ENTRIES } from "@/mocks/entries";
+import { AppShell } from "@/components/layout/AppShell";
+import { Button, Card } from "@/components/ui";
+import { CATEGORY_STYLE } from "@/lib/category-style";
+import { useEntries } from "@/lib/entries-store";
+import { computeStats } from "@/lib/stats";
 import { CATEGORY_LABELS, EntryCategory } from "@/types/entry";
-import { Badge, Button, Card } from "@/components/ui";
-import { BottomNav } from "@/components/layout/BottomNav";
+
+function Avatar({ name, image }: { name: string; image?: string | null }) {
+  const [failed, setFailed] = useState(false);
+
+  if (image && !failed) {
+    return (
+      // <img> simples: as fotos do Google não precisam de domínio liberado no next/image
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={image}
+        alt={`Photo of ${name}`}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="h-24 w-24 rounded-full border-4 border-paper-surface object-cover shadow-card"
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-hidden
+      className="flex h-24 w-24 items-center justify-center rounded-full bg-brand font-serif text-3xl font-bold text-white shadow-card"
+    >
+      {name[0]?.toUpperCase() || "C"}
+    </div>
+  );
+}
+
+function StatCard({ value, label, tone }: { value: string; label: string; tone: string }) {
+  return (
+    <Card className="text-center">
+      <span className={`font-serif text-3xl font-bold ${tone}`}>{value}</span>
+      <p className="mt-1 text-xs text-ink-muted">{label}</p>
+    </Card>
+  );
+}
 
 export default function ProfilePage() {
   const { data: session } = useSession();
+  const { entries, isLoading } = useEntries();
 
-  const total = MOCK_ENTRIES.length;
-  const avgRating = (
-    MOCK_ENTRIES.reduce((acc, item) => acc + item.rating, 0) / total
-  ).toFixed(1);
+  const name = session?.user?.name || "Cultural Explorer";
+  const stats = computeStats(entries);
+  const categories = Object.keys(CATEGORY_LABELS) as EntryCategory[];
+  const maxCount = Math.max(1, ...categories.map((c) => stats.byCategory[c]));
+  const placeholder = isLoading ? "–" : undefined;
 
   return (
-    <div className="mx-auto min-h-screen max-w-md pb-24">
-      <header className="flex flex-col items-center border-b border-paper-border px-5 py-8 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-brand font-serif text-xl font-bold text-white">
-          {session?.user?.name?.[0] || "C"}
-        </div>
-        <h1 className="mt-3 font-serif text-xl font-bold text-ink">
-          {session?.user?.name || "Cultural Explorer"}
-        </h1>
-        <p className="text-xs text-ink-muted">{session?.user?.email}</p>
-      </header>
-
-      <main className="flex flex-col gap-5 px-5 pt-6">
-        <section className="grid grid-cols-2 gap-3">
-          <Card className="text-center">
-            <span className="font-serif text-2xl font-bold text-brand">{total}</span>
-            <p className="mt-1 text-xs text-ink-muted">Total Entries</p>
-          </Card>
-          <Card className="text-center">
-            <span className="font-serif text-2xl font-bold text-accent">{avgRating} ★</span>
-            <p className="mt-1 text-xs text-ink-muted">Average Rating</p>
-          </Card>
-        </section>
-
-        <Card>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            By Category
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            {(Object.keys(CATEGORY_LABELS) as EntryCategory[]).map((cat) => {
-              const count = MOCK_ENTRIES.filter((e) => e.category === cat).length;
-              return (
-                <Badge key={cat} variant={cat}>
-                  {CATEGORY_LABELS[cat]}: {count}
-                </Badge>
-              );
-            })}
-          </div>
+    <AppShell>
+      <div className="grid gap-5 px-5 pt-6 md:px-8 md:pt-8 lg:grid-cols-3">
+        <Card className="flex h-fit flex-col items-center py-8 text-center">
+          <Avatar name={name} image={session?.user?.image} />
+          <h1 className="mt-4 font-serif text-xl font-bold text-ink">{name}</h1>
+          {session?.user?.email && <p className="text-xs text-ink-muted">{session.user.email}</p>}
+          <Button variant="outline" className="mt-6 w-full" onClick={() => signOut({ callbackUrl: "/login" })}>
+            Sign Out
+          </Button>
         </Card>
 
-        <Button
-          variant="outline"
-          className="mt-2 w-full"
-          onClick={() => signOut({ callbackUrl: "/login" })}
-        >
-          Sign Out
-        </Button>
-      </main>
+        <div className="flex flex-col gap-5 lg:col-span-2">
+          <section aria-label="Stats" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <StatCard value={placeholder ?? String(stats.total)} label="Total entries" tone="text-brand" />
+            <StatCard
+              value={placeholder ?? (stats.averageRating === null ? "—" : `${stats.averageRating.toFixed(1)} ★`)}
+              label="Average rating"
+              tone="text-accent"
+            />
+            <StatCard value={placeholder ?? String(stats.thisMonth)} label="This month" tone="text-brand" />
+            <StatCard value={placeholder ?? `${stats.streak} 🔥`} label="Day streak" tone="text-accent" />
+          </section>
 
-      <BottomNav />
-    </div>
+          <Card>
+            <h2 className="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-muted">By category</h2>
+            {stats.total === 0 && !isLoading ? (
+              <p className="text-sm text-ink-subtle">Log your first entry to see your stats here.</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {categories.map((cat) => {
+                  const count = stats.byCategory[cat];
+                  return (
+                    <li key={cat} className="flex items-center gap-3 text-sm">
+                      <span className="w-24 shrink-0 text-ink">
+                        <span aria-hidden>{CATEGORY_STYLE[cat].icon}</span> {CATEGORY_LABELS[cat]}
+                      </span>
+                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-paper-subtle">
+                        <div
+                          className={`h-full rounded-full ${CATEGORY_STYLE[cat].bar}`}
+                          style={{ width: `${(count / maxCount) * 100}%` }}
+                        />
+                      </div>
+                      <span className="w-6 text-right text-xs font-semibold text-ink-muted">{count}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {stats.topCategory && (
+              <p className="mt-4 text-xs text-ink-subtle">
+                Most logged: {CATEGORY_STYLE[stats.topCategory].icon} {CATEGORY_LABELS[stats.topCategory]}
+              </p>
+            )}
+          </Card>
+        </div>
+      </div>
+    </AppShell>
   );
 }
