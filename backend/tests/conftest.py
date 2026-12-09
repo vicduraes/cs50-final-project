@@ -51,3 +51,53 @@ def fake_google(monkeypatch):
             return claims
         monkeypatch.setattr("app.google.verify_google_token", _verify)
     return _install
+
+
+# ── Fixtures de entries / stats ──────────────────────────────────────
+import datetime as dt
+
+from app.models import CultureEntry, CultureType, User
+from app.security import create_access_token
+
+
+def _bearer(user):
+    return {"Authorization": f"Bearer {create_access_token(user.id)[0]}"}
+
+
+@pytest.fixture
+def user(db_session):
+    u = User(email="marina@gmail.com", name="Marina Souza")
+    db_session.add(u)
+    db_session.commit()
+    return u
+
+
+@pytest.fixture
+def other_user(db_session):
+    u = User(email="outra@gmail.com", name="Outra Pessoa")
+    db_session.add(u)
+    db_session.commit()
+    return u
+
+
+@pytest.fixture
+def auth(user):
+    return _bearer(user)
+
+
+@pytest.fixture
+def other_auth(other_user):
+    return _bearer(other_user)
+
+
+@pytest.fixture
+def add_entry(db_session):
+    """Cria um registro direto no banco: add_entry(user, date=..., rating=...)."""
+    def _add(owner, **overrides):
+        data = dict(type=CultureType.cinema, title="Filme", date=dt.date(2026, 11, 1), rating=4)
+        data.update(overrides)
+        entry = CultureEntry(user_id=owner.id, **data)
+        db_session.add(entry)
+        db_session.commit()
+        return entry
+    return _add
