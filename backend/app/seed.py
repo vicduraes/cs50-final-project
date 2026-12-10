@@ -1,13 +1,13 @@
-"""Popula o banco local com registros de exemplo (só para desenvolvimento).
+"""Fill the local database with sample entries (development only).
 
-Uso:
-    python -m app.seed                          # cria o usuário demo + registros
-    python -m app.seed --email voce@gmail.com   # põe os registros na SUA conta
-    python -m app.seed --email voce@gmail.com --fresh   # apaga os registros dessa conta antes
+Usage:
+    python -m app.seed                                  # create the demo user + entries
+    python -m app.seed --email you@gmail.com            # put the entries on YOUR account
+    python -m app.seed --email you@gmail.com --fresh    # delete that account's entries first
 
-Sem --fresh, se o usuário já tiver registros nada é alterado (evita duplicar).
-Os dias de exemplo incluem uma sequência de 6 dias seguidos até hoje, para o
-calendário e o streak aparecerem preenchidos.
+Without --fresh, if the user already has entries nothing is changed (no duplicates).
+The sample days include a 6-day streak ending today, so the calendar and the streak
+show up filled in.
 """
 import argparse
 import random
@@ -17,28 +17,31 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import CultureEntry, CultureType, User
+from app.models import CultureCategory, CultureEntry, User
 
-T = CultureType
+C = CultureCategory
+# (category, title, creator_or_venue, notes). The first 8 cover every category.
 CATALOG = [
-    (T.teatro, "A Gaivota", "SESC Pinheiros", "Atuações incríveis, final devastador."),
-    (T.cinema, "Anora", "Cinemark Eldorado", "Ritmo frenético e um último ato inesquecível."),
-    (T.livro, "Cem Anos de Solidão", "Edição de bolso", "Difícil largar; os nomes se repetem de propósito."),
-    (T.streaming, "Fleabag", "Prime Video", None),
-    (T.exposicao, "Tarsila Popular", "MASP", "As cores ao vivo são outra coisa."),
-    (T.danca, "Cisne Negro Cia. de Dança", "Teatro Alfa", None),
-    (T.teatro, "Hamlet", "Theatro Municipal", "Montagem enxuta e muito ousada."),
-    (T.livro, "Torto Arado", "Kindle", "Li em três dias."),
-    (T.cinema, "Aftersun", "Cine Belas Artes", "Chorei no carro na volta."),
-    (T.streaming, "The Bear", "Disney+", "Estressante e viciante."),
-    (T.outro, "Show de Gilberto Gil", "Vibra São Paulo", "Setlist perfeita."),
-    (T.exposicao, "Bienal de São Paulo", "Parque Ibirapuera", None),
-    (T.livro, "Grande Sertão: Veredas", "Biblioteca", "Leitura lenta, mas vale cada página."),
-    (T.cinema, "Parasita", "Espaço Itaú", None),
-    (T.teatro, "O Auto da Compadecida", "Teatro Procópio Ferreira", "Plateia rindo do começo ao fim."),
-    (T.streaming, "Chernobyl", "Max", "Tenso do começo ao fim."),
-    (T.danca, "Balé da Cidade", "Theatro Municipal", "Figurinos lindíssimos."),
-    (T.outro, "Sarau da Vila", "Casa de Cultura", None),
+    (C.movies, "Anora", "Cinemark Eldorado", "Frantic pace and an unforgettable final act."),
+    (C.series, "Fleabag", "Prime Video", None),
+    (C.books, "Cem Anos de Solidão", "Paperback edition", "Hard to put down; the names repeat on purpose."),
+    (C.theaters, "A Gaivota", "SESC Pinheiros", "Great performances and a devastating ending."),
+    (C.exhibitions, "Tarsila Popular", "MASP", "Seeing the colors in person is something else."),
+    (C.concerts, "Gilberto Gil Live", "Vibra São Paulo", "Perfect setlist."),
+    (C.games, "Hades", "Nintendo Switch", "One more run turned into five."),
+    (C.others, "Cisne Negro Cia. de Dança", "Teatro Alfa", "A dance performance, gorgeous lighting."),
+    (C.theaters, "Hamlet", "Theatro Municipal", "Lean, bold staging."),
+    (C.books, "Torto Arado", "Kindle", "Read it in three days."),
+    (C.movies, "Aftersun", "Cine Belas Artes", "Cried in the car on the way home."),
+    (C.series, "The Bear", "Disney+", "Stressful and addictive."),
+    (C.exhibitions, "Bienal de São Paulo", "Parque Ibirapuera", None),
+    (C.books, "Grande Sertão: Veredas", "Library", "Slow reading, but worth every page."),
+    (C.movies, "Parasite", "Espaço Itaú", None),
+    (C.games, "Celeste", "PC", "Hard, kind and beautifully scored."),
+    (C.theaters, "O Auto da Compadecida", "Teatro Procópio Ferreira", "The audience was laughing from start to finish."),
+    (C.series, "Chernobyl", "Max", "Tense from start to finish."),
+    (C.others, "Sarau da Vila", "Casa de Cultura", None),
+    (C.concerts, "Primavera Sound", "Autódromo de Interlagos", "Electric crowd energy."),
 ]
 
 
@@ -49,8 +52,8 @@ def seed(
     fresh: bool = False,
     today: date | None = None,
 ) -> tuple[User, int]:
-    """Cria o usuário (se não existir) e os registros de exemplo.
-    Devolve (usuário, quantidade de registros criados)."""
+    """Create the user (if missing) and the sample entries.
+    Returns (user, number of entries created)."""
     today = today or date.today()
 
     user = db.scalar(select(User).where(User.email == email))
@@ -68,18 +71,18 @@ def seed(
         db.commit()
         return user, 0
 
-    rng = random.Random(42)  # sempre os mesmos dados: resultado reproduzível
-    offsets = list(range(0, 6)) + sorted(rng.sample(range(7, 75), 20))  # dias atrás
+    rng = random.Random(42)  # always the same data: reproducible results
+    offsets = list(range(0, 6)) + sorted(rng.sample(range(7, 75), 20))  # days ago
 
     for i, offset in enumerate(offsets):
-        kind, title, venue, notes = CATALOG[i % len(CATALOG)]
+        category, title, creator_or_venue, notes = CATALOG[i % len(CATALOG)]
         db.add(
             CultureEntry(
                 user_id=user.id,
-                type=kind,
+                category=category,
                 title=title,
                 date=today - timedelta(days=offset),
-                venue=venue,
+                creator_or_venue=creator_or_venue,
                 notes=notes,
                 rating=rng.choice([3, 4, 4, 5, 5]),
             )
@@ -89,19 +92,19 @@ def seed(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Popula o banco local com dados de exemplo.")
+    parser = argparse.ArgumentParser(description="Fill the local database with sample data.")
     parser.add_argument("--email", default="demo@culturetrack.dev")
     parser.add_argument("--name", default="Demo User")
-    parser.add_argument("--fresh", action="store_true", help="apaga os registros do usuário antes")
+    parser.add_argument("--fresh", action="store_true", help="delete the user's entries first")
     args = parser.parse_args()
 
     with SessionLocal() as db:
         user, created = seed(db, args.email, args.name, args.fresh)
 
     if created:
-        print(f"OK: {created} registros criados para {user.email}.")
+        print(f"OK: {created} entries created for {user.email}.")
     else:
-        print(f"{user.email} já tem registros; nada foi alterado (use --fresh para recriar).")
+        print(f"{user.email} already has entries; nothing changed (use --fresh to recreate).")
 
 
 if __name__ == "__main__":
