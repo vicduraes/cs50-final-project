@@ -5,9 +5,9 @@ from app.config import get_settings
 
 
 def verify_google_token(token: str) -> dict:
-    """Valida o ID token do Google (assinatura, expiração e audience = nosso
-    GOOGLE_CLIENT_ID). Devolve os claims. Levanta ValueError se inválido.
-    Isolado neste módulo para ser fácil de mockar nos testes."""
+    """Validate a Google ID token (signature, expiry and audience = our GOOGLE_CLIENT_ID).
+    Returns the claims; raises ValueError if the token is invalid.
+    Kept in its own module so tests can mock it easily."""
     return google_id_token.verify_oauth2_token(
         token, google_requests.Request(), get_settings().google_client_id
     )

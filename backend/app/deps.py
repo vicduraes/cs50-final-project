@@ -14,11 +14,11 @@ def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """Dependency para proteger rotas: `user: User = Depends(get_current_user)`.
-    Usada nas rotas /entries e /stats nos próximos sprints."""
+    """Dependency that protects a route: `user: User = Depends(get_current_user)`.
+    Used by the /entries and /stats routes."""
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Token ausente ou inválido",
+        detail="Missing or invalid token",
         headers={"WWW-Authenticate": "Bearer"},
     )
     if creds is None:

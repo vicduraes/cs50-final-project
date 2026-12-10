@@ -1,25 +1,25 @@
 import calendar as pycalendar
-import math
 from collections import defaultdict
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import CultureEntry, CultureType, User
-from app.schemas import EntryCreate, EntryOut, EntryPage
+from app.models import CultureCategory, CultureEntry, User
+from app.schemas import EntryInput, EntryOut, EntryPage
 
 router = APIRouter(prefix="/entries", tags=["entries"])
 
-NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Registro não encontrado")
+NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Entry not found")
 
 
 def _get_owned(db: Session, user: User, entry_id: str) -> CultureEntry:
-    """Busca um registro SOMENTE se for do usuário logado.
-    Registro de outra pessoa devolve 404 (e não 403) para não revelar que o id existe."""
+    """Fetch an entry ONLY if it belongs to the logged-in user.
+    Someone else's entry returns 404 (not 403) so ids cannot be probed."""
     entry = db.scalar(
         select(CultureEntry).where(
             CultureEntry.id == entry_id, CultureEntry.user_id == user.id
@@ -32,34 +32,56 @@ def _get_owned(db: Session, user: User, entry_id: str) -> CultureEntry:
 
 @router.get("", response_model=EntryPage)
 def list_entries(
-    entry_type: CultureType | None = Query(None, alias="type"),
+    category: CultureCategory | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    rating: int | None = Query(None, ge=1, le=5),
+    min_rating: int | None = Query(None, ge=1, le=5),
+    q: str | None = Query(None, max_length=100),
+    sort: Literal["recent", "rating"] = "recent",
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Lista os registros do usuário, do mais recente para o mais antigo."""
+    """List the caller's entries.
+
+    `q` is a case-insensitive "contains" match on title, creator/venue and notes.
+    `sort=recent` orders by date (newest first); `sort=rating` by rating, then date.
+    """
     if date_from and date_to and date_from > date_to:
-        raise HTTPException(422, "date_from não pode ser depois de date_to")
+        raise HTTPException(422, "date_from cannot be after date_to")
 
     conditions = [CultureEntry.user_id == user.id]
-    if entry_type:
-        conditions.append(CultureEntry.type == entry_type)
+    if category:
+        conditions.append(CultureEntry.category == category)
     if date_from:
         conditions.append(CultureEntry.date >= date_from)
     if date_to:
         conditions.append(CultureEntry.date <= date_to)
-    if rating:
-        conditions.append(CultureEntry.rating == rating)
+    if min_rating:
+        conditions.append(CultureEntry.rating >= min_rating)
+    if q and q.strip():
+        needle = q.strip()
+        # autoescape: "%" and "_" typed by the user are matched literally
+        conditions.append(
+            or_(
+                CultureEntry.title.icontains(needle, autoescape=True),
+                CultureEntry.creator_or_venue.icontains(needle, autoescape=True),
+                CultureEntry.notes.icontains(needle, autoescape=True),
+            )
+        )
+
+    if sort == "rating":
+        order = (CultureEntry.rating.desc(), CultureEntry.date.desc())
+    else:
+        order = (CultureEntry.date.desc(),)
+    order += (CultureEntry.created_at.desc(), CultureEntry.id)
 
     total = db.scalar(select(func.count()).select_from(CultureEntry).where(*conditions))
     items = db.scalars(
         select(CultureEntry)
         .where(*conditions)
-        .order_by(CultureEntry.date.desc(), CultureEntry.created_at.desc(), CultureEntry.id)
+        .order_by(*order)
         .offset((page - 1) * limit)
         .limit(limit)
     ).all()
@@ -69,20 +91,20 @@ def list_entries(
         total=total,
         page=page,
         limit=limit,
-        pages=math.ceil(total / limit),
     )
 
 
-# ATENÇÃO: /calendar precisa ser declarada ANTES de /{entry_id}, senão o FastAPI
-# interpretaria a palavra "calendar" como se fosse um id.
+# NOTE: /calendar must be declared BEFORE /{entry_id}, otherwise FastAPI would read
+# the word "calendar" as an id.
 @router.get("/calendar", response_model=dict[str, list[EntryOut]])
 def calendar_view(
     month: str = Query(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$", examples=["2026-11"]),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Registros do mês agrupados por dia: {"2026-11-10": [ {...}, {...} ], ...}.
-    Só aparecem os dias que têm registro."""
+    """Entries of one month grouped by day: {"2026-11-10": [ {...}, {...} ], ...}.
+    Only days that have entries appear. Inside a day, entries are ordered by
+    created_at ascending, so the first one is the one the calendar shows as the icon."""
     year, mon = int(month[:4]), int(month[5:])
     first = date(year, mon, 1)
     last = date(year, mon, pycalendar.monthrange(year, mon)[1])
@@ -94,7 +116,7 @@ def calendar_view(
             CultureEntry.date >= first,
             CultureEntry.date <= last,
         )
-        .order_by(CultureEntry.date, CultureEntry.created_at)
+        .order_by(CultureEntry.date, CultureEntry.created_at, CultureEntry.id)
     ).all()
 
     grouped: dict[str, list[EntryOut]] = defaultdict(list)
@@ -105,7 +127,7 @@ def calendar_view(
 
 @router.post("", response_model=EntryOut, status_code=status.HTTP_201_CREATED)
 def create_entry(
-    body: EntryCreate,
+    body: EntryInput,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -128,12 +150,12 @@ def get_entry(
 @router.put("/{entry_id}", response_model=EntryOut)
 def update_entry(
     entry_id: str,
-    body: EntryCreate,
+    body: EntryInput,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Substitui o registro inteiro: o corpo é o mesmo do POST. Campos opcionais
-    (venue, notes) que não forem enviados voltam a ficar vazios."""
+    """Replace the whole entry: the body is the same as POST's. Optional fields
+    (creator_or_venue, notes) that are left out go back to empty."""
     entry = _get_owned(db, user, entry_id)
     for field, value in body.model_dump().items():
         setattr(entry, field, value)
@@ -148,7 +170,7 @@ def delete_entry(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Exclusão definitiva (hard delete)."""
+    """Permanent deletion (hard delete)."""
     entry = _get_owned(db, user, entry_id)
     db.delete(entry)
     db.commit()
