@@ -20,7 +20,8 @@ describe.skipIf(!existsSync(MODELS))('frontend and backend agree', () => {
     const source = readFileSync(MODELS, 'utf8');
     const enumBlock =
       source.split('class CultureCategory')[1]?.split(/\nclass /)[0] ?? '';
-    const backendIds = [...enumBlock.matchAll(/^\s+\w+ = "(\w+)"$/gm)].map(
+    const backendIds = Array.from(
+      enumBlock.matchAll(/^\s+\w+ = "(\w+)"$/gm),
       (m) => m[1]
     );
 
