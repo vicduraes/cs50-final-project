@@ -1,29 +1,19 @@
-"""Cálculo de sequências (streaks) de dias seguidos com pelo menos um registro."""
+"""Day-streak calculation: consecutive days with at least one entry."""
 from datetime import date, timedelta
 from typing import Iterable
 
 
-def compute_streaks(days: Iterable[date], today: date) -> tuple[int, int]:
-    """Devolve (sequência atual, maior sequência).
+def current_streak(days: Iterable[date], today: date) -> int:
+    """Number of consecutive days with an entry, ending today.
 
-    - Dias no futuro são ignorados (um evento agendado ainda não conta).
-    - A sequência atual NÃO zera enquanto o dia de hoje não acabou: se hoje ainda
-      não tem registro mas ontem tem, ela continua contando a partir de ontem.
+    - Days in the future are ignored (a scheduled event does not count yet).
+    - The streak is not broken until the day is over: if today has no entry yet but
+      yesterday has one, it keeps counting from yesterday.
     """
     valid = {d for d in days if d <= today}
-    if not valid:
-        return 0, 0
-
     cursor = today if today in valid else today - timedelta(days=1)
-    current = 0
+    streak = 0
     while cursor in valid:
-        current += 1
+        streak += 1
         cursor -= timedelta(days=1)
-
-    longest = run = 0
-    previous: date | None = None
-    for d in sorted(valid):
-        run = run + 1 if previous is not None and d - previous == timedelta(days=1) else 1
-        longest = max(longest, run)
-        previous = d
-    return current, longest
+    return streak

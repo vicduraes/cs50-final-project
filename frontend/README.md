@@ -30,7 +30,7 @@ CultureTrack is the final project for **CS50x 2026**. It is a monorepo with a **
 ## Features
 
 - **Google sign-in.** NextAuth.js signs the user in with Google and exchanges the Google ID token for a JWT issued by our own API.
-- **Journal feed.** Cards with category, title, date and star rating. Filters at the top: text search, category chips, minimum rating and sort order.
+- **Journal feed.** Cards with category, title, date and star rating. Filters at the top: text search, category chips, minimum rating and sort order. The API does the filtering and paging; a "Load more" button fetches the next page.
 - **New entry.** A mobile-first form with a category selector, fields that change with the category (for example "Director" for movies, "Author" for books), a date picker and a star rating.
 - **Entry detail and edit.** A read-only view that switches to an edit form on the same page, and a confirmation dialog before deleting.
 - **Monthly calendar (GymRats style).** Each day with an entry becomes a coloured circle with the icon of its category. Tapping a day opens a drawer (bottom sheet on mobile, side panel on desktop) with that day's entries.
@@ -41,13 +41,13 @@ CultureTrack is the final project for **CS50x 2026**. It is a monorepo with a **
 
 ## Tech stack
 
-| Layer    | Technology                                                                    |
-| -------- | ----------------------------------------------------------------------------- |
-| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS 3, NextAuth.js 4  |
-| Backend  | Python 3.10+, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, PyJWT, google-auth |
-| Database | SQLite in development, PostgreSQL in production                               |
-| Tests    | pytest + httpx (API). Playwright for end-to-end tests is planned              |
-| Hosting  | Vercel (frontend), Railway (API)                                              |
+| Layer    | Technology                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS 3, NextAuth.js 4, TanStack Query 5 |
+| Backend  | Python 3.10+, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, PyJWT, google-auth                  |
+| Database | SQLite in development, PostgreSQL in production                                                |
+| Tests    | pytest + httpx (API), Vitest (frontend). Playwright for end-to-end tests is planned            |
+| Hosting  | Vercel (frontend), Railway (API)                                                               |
 
 ---
 
@@ -65,8 +65,10 @@ CultureTrack is the final project for **CS50x 2026**. It is a monorepo with a **
 │   │   ├── security.py        # API JWT creation and validation
 │   │   ├── google.py          # Google ID token verification
 │   │   ├── deps.py            # get_current_user (route protection)
-│   │   └── routers/           # auth.py (entries.py and stats.py to come)
-│   ├── alembic/               # database migrations
+│   │   ├── streaks.py         # current-streak calculation
+│   │   ├── seed.py            # sample data (make seed)
+│   │   └── routers/           # auth.py, entries.py, stats.py
+│   ├── alembic/               # migrations (0001 schema, 0002 English categories)
 │   ├── tests/                 # pytest suite
 │   └── makefile               # make setup | dev | migrate | test ...
 └── frontend/
@@ -82,14 +84,17 @@ CultureTrack is the final project for **CS50x 2026**. It is a monorepo with a **
         │   ├── ui/                    # Button, Card, Input, Textarea, Badge, StarRating, ConfirmDialog
         │   ├── layout/                # AppShell, TopNav, BottomNav
         │   ├── entries/EntryForm.tsx  # Shared by "new" and "edit"
-        │   └── calendar/              # MonthCalendar, DayDrawer
+        │   ├── calendar/              # MonthCalendar, DayDrawer
+        │   └── providers/             # AuthProvider, QueryProvider (React Query, 401 handling)
         ├── lib/
-        │   ├── entries-store.ts       # Data layer (the only file that talks to storage/API)
-        │   ├── stats.ts               # Profile statistics
-        │   ├── category-style.ts      # Icon and colours per category
+        │   ├── api.ts                 # API client, ApiError and the snake_case <-> camelCase mappers
+        │   ├── entries-hooks.ts       # React Query hooks used by the screens
+        │   ├── use-debounced-value.ts # Waits for a pause in typing (feed search)
+        │   ├── category-style.ts      # Icon, colours and badge per category
         │   ├── auth.ts                # NextAuth options
         │   └── utils.ts               # cn(), date helpers
-        └── types/entry.ts             # Types, category labels, per-category form config
+        └── types/entry.ts             # Categories, types, labels, per-category form config
+                                       # (*.test.ts files sit next to the code they test)
 ```
 
 ---
@@ -108,7 +113,8 @@ CultureTrack is the final project for **CS50x 2026**. It is a monorepo with a **
 cd backend
 make setup      # creates .venv, installs dependencies, copies .env.example to .env
 # edit backend/.env: set GOOGLE_CLIENT_ID and JWT_SECRET_KEY
-make migrate    # creates the SQLite database
+make migrate    # creates the SQLite database (run it again after pulling new migrations)
+make seed email=YOUR_GOOGLE_EMAIL   # optional: sample entries on your account
 make dev        # API on http://localhost:8000 (Swagger on /docs)
 ```
 
@@ -147,7 +153,7 @@ npm run dev                    # http://localhost:3000
 | `GOOGLE_CLIENT_ID`     | Same value as in the backend `.env`                                |
 | `GOOGLE_CLIENT_SECRET` | From the Google Cloud console                                      |
 
-Useful scripts: `npm run lint`, `npm run type-check`, `npm run format`.
+Useful scripts: `npm test`, `npm run lint`, `npm run type-check`, `npm run format`.
 
 > **Never commit `.env` or `.env.local`.** Only the `.env.example` files are versioned.
 
@@ -155,27 +161,27 @@ Useful scripts: `npm run lint`, `npm run type-check`, `npm run format`.
 
 ## Categories
 
-The category is a closed set of lowercase English identifiers. It is the **same string** in the database, in the API and in the frontend; there is no translation layer between them.
+The category is a closed set of lowercase English **plural** identifiers. It is the **same string** in the database, in the API and in the frontend; there is no translation layer between them.
 
-| Value        | Label      | Icon | Creator field label | Date field label |
-| ------------ | ---------- | ---- | ------------------- | ---------------- |
-| `movie`      | Movie      | 🎬   | Director            | Watched on       |
-| `tv`         | TV         | 📺   | Network or platform | Watched on       |
-| `book`       | Book       | 📚   | Author              | Finished on      |
-| `theater`    | Theater    | 🎭   | Company or theater  | Attended on      |
-| `exhibition` | Exhibition | 🖼️   | Museum or venue     | Visited on       |
-| `concert`    | Concert    | 🎵   | Artist or venue     | Attended on      |
-| `games`      | Games      | 🎮   | Studio or platform  | Played on        |
-| `other`      | Other      | ✨   | Creator or venue    | Experienced on   |
+| Value         | Label       | Icon | Creator field label | Date field label |
+| ------------- | ----------- | ---- | ------------------- | ---------------- |
+| `movies`      | Movies      | 🎬   | Director            | Watched on       |
+| `series`      | Series      | 📺   | Network or platform | Watched on       |
+| `books`       | Books       | 📚   | Author              | Finished on      |
+| `theaters`    | Theaters    | 🎭   | Company or theater  | Attended on      |
+| `exhibitions` | Exhibitions | 🖼️   | Museum or venue     | Visited on       |
+| `concerts`    | Concerts    | 🎵   | Artist or venue     | Attended on      |
+| `games`       | Games       | 🎮   | Studio or platform  | Played on        |
+| `others`      | Others      | ✨   | Creator or venue    | Experienced on   |
 
-`tv` replaces the former `streaming` value, and `movie` replaces `cinema`.
+`series` replaces the former `streaming` value and covers anything watched episode by episode, on TV or on a streaming platform. `movies` replaces `cinema`.
 
-> **Open decision:** the original backend enum also had `danca` (dance). It is not part of the list above. If dance should be a first-class category, add `dance` to the enum on both sides (and to `CATEGORY_LABELS`, `CATEGORY_FIELDS`, `CATEGORY_STYLE` and `Badge` in the frontend).
+**Dance is not a category of its own.** The original backend enum had `danca`; it is stored under `others`. If dance ever needs to be first-class, add `dance` to the enum on both sides and to the maps below (no migration is needed: the column is a plain `VARCHAR(20)` with no CHECK on the value).
 
 Where the list lives in code:
 
-- Backend: the enum in `backend/app/models.py`, currently `CultureType` with the old Portuguese values. It should become `CultureCategory` with the values above (see [Data model](#data-model))
-- Frontend: `EntryCategory` in `frontend/src/types/entry.ts`, with the per-category form text in `CATEGORY_FIELDS` and the icon and colours in `frontend/src/lib/category-style.ts`
+- Backend: `CultureCategory` in `backend/app/models.py`
+- Frontend: `ENTRY_CATEGORIES` and the maps `CATEGORY_LABELS` and `CATEGORY_FIELDS` in `frontend/src/types/entry.ts`, and `CATEGORY_STYLE` (icon, colours, badge) in `frontend/src/lib/category-style.ts`. TypeScript refuses to compile if one of the maps misses a category, and a test compares the frontend list with the backend enum.
 
 ---
 
@@ -207,19 +213,13 @@ Where the list lives in code:
 
 Index `ix_entries_user_date (user_id, date)` serves the feed, the calendar and the stats.
 
-**Migration needed.** The first migration (`0001`) created `type` with the Portuguese values and `venue`. To match this contract, add a migration that:
-
-1. renames `type` to `category` and `venue` to `creator_or_venue`;
-2. converts existing rows: `cinema` → `movie`, `streaming` → `tv`, `livro` → `book`, `teatro` → `theater`, `exposicao` → `exhibition`, `outro` → `other`, `danca` → `other` (or `dance` if you add it);
-3. widens nothing else: the longest value (`exhibition`) fits in the existing `String(20)`.
-
-During development, `make db-reset` followed by `make migrate` is enough.
+**Migrations.** `0001` created the schema with a `type` column (Portuguese values) and `venue`. Migration `0002` brings it to this contract: it renames `type` to `category` and `venue` to `creator_or_venue`, and converts the stored values (`cinema` → `movies`, `streaming` → `series`, `livro` → `books`, `teatro` → `theaters`, `exposicao` → `exhibitions`, `outro` → `others`, `danca` → `others`). Run `make migrate` after pulling. The `downgrade` is lossy on purpose: `concerts`, `games` and `others` all go back to `outro`, because the old set had no equivalent.
 
 ---
 
 ## API contract
 
-> **Status:** `/health` and `/auth/callback` are implemented. Everything under `/entries` and `/stats` is the agreed contract for Sprint 2; the frontend currently uses a local data layer that follows the same shapes (see [Frontend contract](#frontend-contract)).
+> **Status:** every route below is implemented and tested. The backend suite includes a contract test that pins the routes, query parameters and response fields described here, and the frontend consumes them through `src/lib/api.ts` (see [Frontend contract](#frontend-contract)).
 
 **Base URL:** `http://localhost:8000` in development. Interactive docs are served at `/docs`.
 
@@ -247,7 +247,7 @@ During development, `make db-reset` followed by `make migrate` is enough.
 ```json
 {
   "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "category": "movie",
+  "category": "movies",
   "title": "Murder on the Orient Express",
   "date": "2026-11-08",
   "creator_or_venue": "Dir. Kenneth Branagh",
@@ -309,16 +309,16 @@ Response `200`:
 
 Lists the caller's entries.
 
-| Query param  | Type    | Default  | Description                                                                            |
-| ------------ | ------- | -------- | -------------------------------------------------------------------------------------- |
-| `category`   | string  | all      | Filter by one category                                                                 |
-| `date_from`  | date    | none     | Inclusive lower bound                                                                  |
-| `date_to`    | date    | none     | Inclusive upper bound                                                                  |
-| `min_rating` | integer | none     | Only entries with `rating >= min_rating` (1 to 5)                                      |
-| `q`          | string  | none     | Case-insensitive match on title, creator or venue, and notes                           |
-| `sort`       | string  | `recent` | `recent` (date desc, then `created_at` desc) or `rating` (rating desc, then date desc) |
-| `page`       | integer | `1`      | 1-based                                                                                |
-| `limit`      | integer | `20`     | 1 to 100                                                                               |
+| Query param  | Type    | Default  | Description                                                                                  |
+| ------------ | ------- | -------- | -------------------------------------------------------------------------------------------- |
+| `category`   | string  | all      | Filter by one category                                                                       |
+| `date_from`  | date    | none     | Inclusive lower bound                                                                        |
+| `date_to`    | date    | none     | Inclusive upper bound                                                                        |
+| `min_rating` | integer | none     | Only entries with `rating >= min_rating` (1 to 5)                                            |
+| `q`          | string  | none     | Case-insensitive "contains" match on title, creator or venue, and notes (max 100 characters) |
+| `sort`       | string  | `recent` | `recent` (date desc, then `created_at` desc) or `rating` (rating desc, then date desc)       |
+| `page`       | integer | `1`      | 1-based                                                                                      |
+| `limit`      | integer | `20`     | 1 to 100                                                                                     |
 
 Response `200`:
 
@@ -347,7 +347,7 @@ Body: `EntryInput`. Response `200` with the updated `Entry`, or `404`.
 
 Response `204`, or `404`.
 
-> **Open decision (S2-07):** hard delete or soft delete. This contract assumes **hard delete**. With soft delete, the response is the same but the row stays with a `deleted_at` column and every query filters it out.
+> **Decision (S2-07):** deleting is a **hard delete**: the row is removed permanently.
 
 #### `GET /entries/calendar?month=YYYY-MM`
 
@@ -379,16 +379,16 @@ Response `200`:
   "this_month": 3,
   "streak": 2,
   "by_category": {
-    "movie": 4,
-    "tv": 1,
-    "book": 3,
-    "theater": 1,
-    "exhibition": 1,
-    "concert": 1,
+    "movies": 4,
+    "series": 1,
+    "books": 3,
+    "theaters": 1,
+    "exhibitions": 1,
+    "concerts": 1,
     "games": 1,
-    "other": 0
+    "others": 0
   },
-  "top_category": "movie"
+  "top_category": "movies"
 }
 ```
 
@@ -410,15 +410,17 @@ Response `200`:
 ### Types (`src/types/entry.ts`)
 
 ```ts
-export type EntryCategory =
-  | 'movie'
-  | 'tv'
-  | 'book'
-  | 'theater'
-  | 'exhibition'
-  | 'concert'
-  | 'games'
-  | 'other';
+export const ENTRY_CATEGORIES = [
+  'movies',
+  'series',
+  'books',
+  'theaters',
+  'exhibitions',
+  'concerts',
+  'games',
+  'others',
+] as const;
+export type EntryCategory = (typeof ENTRY_CATEGORIES)[number];
 
 export interface CulturalEntry {
   id: string;
@@ -433,44 +435,50 @@ export interface CulturalEntry {
 export type EntryInput = Omit<CulturalEntry, 'id'>;
 ```
 
-The frontend uses `camelCase` and empty strings; the API uses `snake_case` and `null`. The conversion happens in one place, the data layer:
+The frontend uses `camelCase` and empty strings; the API uses `snake_case` and `null`. The conversion happens in one place, the mappers at the top of `src/lib/api.ts`:
 
 ```ts
-const toApi = (e: EntryInput) => ({
-  category: e.category,
-  title: e.title,
-  date: e.date,
-  rating: e.rating,
-  creator_or_venue: e.creatorOrVenue || null,
-  notes: e.notes || null,
-});
+export function toApi(input: EntryInput): ApiEntryInput {
+  return {
+    category: input.category,
+    title: input.title.trim(),
+    date: input.date,
+    creator_or_venue: input.creatorOrVenue.trim() || null,
+    notes: input.notes.trim() || null,
+    rating: input.rating,
+  };
+}
 
-const fromApi = (a: ApiEntry): CulturalEntry => ({
-  id: a.id,
-  category: a.category,
-  title: a.title,
-  date: a.date,
-  rating: a.rating,
-  creatorOrVenue: a.creator_or_venue ?? '',
-  notes: a.notes ?? '',
-});
+export function fromApi(entry: ApiEntry): CulturalEntry {
+  return {
+    id: entry.id,
+    title: entry.title,
+    category: entry.category,
+    date: entry.date,
+    rating: entry.rating,
+    creatorOrVenue: entry.creator_or_venue ?? '',
+    notes: entry.notes ?? '',
+  };
+}
 ```
 
-### Data layer (`src/lib/entries-store.ts`)
+### Data layer (`src/lib/api.ts` and `src/lib/entries-hooks.ts`)
 
-This is the **only** file the screens use to read or write entries. Today it persists to `localStorage` (seeded with sample data) so every screen works end to end before the API exists. Switching to the API means replacing the bodies of these functions, not the screens.
+`api.ts` is the **only** file that calls `fetch`. Every function takes the API token first (`session.apiToken`) and returns `camelCase` objects. Failures are thrown as `ApiError` with the HTTP `status` (`0` means the server could not be reached) and the message from the API's `detail`.
 
-| Function                 | Maps to API            |
-| ------------------------ | ---------------------- |
-| `getEntries()`           | `GET /entries`         |
-| `getEntry(id)`           | `GET /entries/{id}`    |
-| `createEntry(input)`     | `POST /entries`        |
-| `updateEntry(id, input)` | `PUT /entries/{id}`    |
-| `deleteEntry(id)`        | `DELETE /entries/{id}` |
+| Function                            | Maps to API                       |
+| ----------------------------------- | --------------------------------- |
+| `listEntries(token, filters, page)` | `GET /entries`                    |
+| `getEntry(token, id)`               | `GET /entries/{id}`               |
+| `createEntry(token, input)`         | `POST /entries`                   |
+| `updateEntry(token, id, input)`     | `PUT /entries/{id}`               |
+| `deleteEntry(token, id)`            | `DELETE /entries/{id}`            |
+| `getCalendar(token, month)`         | `GET /entries/calendar?month=...` |
+| `getStats(token, today)`            | `GET /stats?today=...`            |
 
-React hooks: `useEntries()` returns `{ entries, isLoading }` and `useEntry(id)` returns `{ entry, isLoading }`; `entry === null` after loading means "not found".
+The screens never call these directly; they use the React Query hooks in `entries-hooks.ts`: `useEntriesFeed(filters)` (an infinite query: server-side filters plus "Load more"), `useEntry(id)`, `useCalendar(month)`, `useStats(today)`, `useCreateEntry()`, `useUpdateEntry(id)` and `useDeleteEntry(id)`. Queries stay idle until the session token is available. The feed keeps showing the previous results while a new search loads.
 
-The calendar and the profile currently group and count in the browser (`useEntries` + `lib/stats.ts`). They will move to `GET /entries/calendar` and `GET /stats`; `computeStats()` already returns the same fields as the `/stats` response, in `camelCase`.
+`today` is the user's **local** date (`todayISO()`), so "this month" and the streak follow the user's time zone even though the server runs in UTC.
 
 ### Authentication
 
@@ -483,7 +491,7 @@ session.error?: "ApiAuthFailed" | "TokenExpired"
 session.user: { id?: string; name?: string | null; email?: string | null; image?: string | null }
 ```
 
-`src/middleware.ts` redirects every route except `/login` and the NextAuth routes to `/login` when there is no session. When `session.error` is set, the user should be sent back to `/login` to sign in again.
+`src/middleware.ts` redirects every route except `/login` and the NextAuth routes to `/login` when there is no session. `QueryProvider` signs the user out and sends them to `/login` when `session.error` is set, and also when any request comes back `401` (an expired or invalid API token).
 
 ### Routes
 
@@ -496,16 +504,16 @@ session.user: { id?: string; name?: string | null; email?: string | null; image?
 | `/calendar`     | Monthly calendar              | Click a day to open the drawer                 |
 | `/profile`      | Profile and stats             | Sign out                                       |
 
-### Planned React Query integration
+### React Query
 
 | Query key                 | Request                           | Invalidated by         |
 | ------------------------- | --------------------------------- | ---------------------- |
-| `["entries", filters]`    | `GET /entries?...`                | create, update, delete |
+| `["entries", filters]`    | `GET /entries?...` (infinite)     | create, update, delete |
 | `["entry", id]`           | `GET /entries/{id}`               | update, delete         |
 | `["calendar", "YYYY-MM"]` | `GET /entries/calendar?month=...` | create, update, delete |
-| `["stats"]`               | `GET /stats?today=...`            | create, update, delete |
+| `["stats", "YYYY-MM-DD"]` | `GET /stats?today=...`            | create, update, delete |
 
-All four are invalidated after every mutation, so the feed, calendar and profile never disagree.
+All four are invalidated after every mutation, so the feed, calendar and profile never disagree. After a delete, the deleted entry's own query is skipped, because refetching it would answer `404`.
 
 ### Layout
 
@@ -517,9 +525,9 @@ All four are invalidated after every mutation, so the feed, calendar and profile
 
 - **Monorepo.** The frontend and backend change together (one feature usually touches both), and a single repository keeps the contract in one place.
 - **Two tokens, one login.** The browser never sees a Google token after sign-in. NextAuth keeps the session; the API issues its own short, signed JWT. The API therefore does not depend on NextAuth internals and can be tested with plain bearer tokens.
-- **One shared category list.** The category is a lowercase English identifier everywhere. Labels, icons, colours and form text are configuration keyed by that identifier, so adding a category is a data change rather than new logic.
+- **One shared category list.** The category is a lowercase English plural identifier everywhere. Labels, icons, colours and form text are configuration keyed by that identifier, so adding a category is a data change rather than new logic.
 - **Config-driven dynamic form.** `CATEGORY_FIELDS` holds the labels and placeholders for each category, and `EntryForm` is used unchanged by both "new" and "edit".
-- **A swappable data layer.** Screens call `entries-store.ts` and never `localStorage` or `fetch` directly, which let the UI be finished and verified before the API.
+- **One API client.** Screens use hooks from `entries-hooks.ts`, which call `api.ts`; nothing else touches `fetch`. The `snake_case` / `camelCase` conversion lives only there. (The UI was first built on a local `localStorage` data layer with the same shapes, so it could be finished before the API existed.)
 - **Dates as plain strings.** A cultural entry happens on a calendar day, not at an instant. Storing `YYYY-MM-DD` avoids the classic off-by-one-day bug when a UTC midnight is shown in a western time zone.
 - **Mobile first, then widen.** Components are designed for a 375 px screen. Wider layouts add columns and move the navigation; they do not redesign the screens.
 - **Accessible by default.** Star ratings are a `radiogroup`, category chips use `aria-pressed`, dialogs have `role` and focus handling, and the calendar days have descriptive labels.
@@ -534,9 +542,13 @@ cd backend && make test      # pytest, in-memory SQLite, Google verification moc
 
 # Frontend
 cd frontend
+npm test                     # Vitest
 npm run lint
 npm run type-check
 ```
+
+- **Backend:** authentication, the entries CRUD, isolation between users, filters, search, sorting and pagination, the calendar, stats and streaks, the seeder, the Alembic migrations (including converting old data) and a contract test that pins the routes, parameters and fields documented above.
+- **Frontend:** the mappers, the API client (with `fetch` mocked: bearer header, error handling, query strings), a check that every category has a label, form text and style, the date helpers (run in a UTC-3 time zone, where the off-by-one-day bugs show up), and a test that compares the frontend category list and length limits with the backend source.
 
 Planned: Playwright end-to-end test for the main flow (sign in, create an entry, see it in the calendar).
 
@@ -544,16 +556,17 @@ Planned: Playwright end-to-end test for the main flow (sign in, create an entry,
 
 ## Project status
 
-| Area                                            | Status                  |
-| ----------------------------------------------- | ----------------------- |
-| Setup, deploy skeleton, schema, Google login    | Done                    |
-| Design system, wireframes                       | Done                    |
-| Feed, new entry, detail/edit, profile, calendar | Done (local data layer) |
-| `/entries`, `/entries/calendar`, `/stats` API   | In progress             |
-| Front ↔ API integration with React Query        | To do                   |
-| pytest for the CRUD routes                      | To do                   |
-| Playwright end-to-end tests                     | To do                   |
-| Share button (Web Share API)                    | Optional                |
+| Area                                              | Status   |
+| ------------------------------------------------- | -------- |
+| Setup, deploy skeleton, schema, Google login      | Done     |
+| Design system, wireframes                         | Done     |
+| Feed, new entry, detail/edit, profile, calendar   | Done     |
+| `/entries`, `/entries/calendar`, `/stats` API     | Done     |
+| Front ↔ API integration with React Query          | Done     |
+| pytest for the API (routes, migrations, contract) | Done     |
+| Vitest for the frontend                           | Done     |
+| Playwright end-to-end tests                       | To do    |
+| Share button (Web Share API)                      | Optional |
 
 ---
 

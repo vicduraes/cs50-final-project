@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   CATEGORY_FIELDS,
   CATEGORY_LABELS,
-  EntryCategory,
+  ENTRY_CATEGORIES,
   EntryInput,
   MAX_NOTES_LENGTH,
   MAX_TITLE_LENGTH,
@@ -61,7 +61,7 @@ export function EntryForm({ initialValues, submitLabel, isSubmitting, onSubmit, 
       <div className="flex flex-col gap-1.5" role="group" aria-label="Category">
         <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Category</span>
         <div className="flex flex-wrap gap-2">
-          {(Object.keys(CATEGORY_LABELS) as EntryCategory[]).map((cat) => {
+          {ENTRY_CATEGORIES.map((cat) => {
             const selected = values.category === cat;
             return (
               <button
