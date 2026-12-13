@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    # Lê backend/.env ou ../.env (raiz do monorepo); ignora as vars do front.
+    # Reads backend/.env or ../.env (monorepo root); ignores the frontend variables.
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"), extra="ignore", case_sensitive=False
     )
@@ -13,7 +13,7 @@ class Settings(BaseSettings):
 
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 24 * 7  # 7 dias
+    jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
     google_client_id: str
     google_client_secret: str = ""

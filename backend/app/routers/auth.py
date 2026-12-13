@@ -13,16 +13,16 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/callback", response_model=TokenResponse)
 def auth_callback(body: GoogleCallbackRequest, db: Session = Depends(get_db)):
-    """Troca o ID token do Google (enviado pelo NextAuth) por um JWT da API.
-    Cria o usuário no primeiro login; nos seguintes, atualiza nome/foto."""
+    """Exchange the Google ID token (sent by NextAuth) for an API JWT.
+    Creates the user on first login; on later logins it refreshes name and photo."""
     try:
         claims = google.verify_google_token(body.id_token)
     except ValueError:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token do Google inválido")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid Google token")
 
     email = claims.get("email")
     if not email or not claims.get("email_verified"):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "E-mail Google não verificado")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google email is not verified")
 
     name = claims.get("name") or email.split("@")[0]
     avatar = claims.get("picture")

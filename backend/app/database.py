@@ -12,7 +12,7 @@ engine = create_engine(
 )
 
 if _is_sqlite:
-    # SQLite ignora FOREIGN KEY por padrão — precisa ligar a cada conexão.
+    # SQLite ignores FOREIGN KEY by default: it has to be enabled on every connection.
     @event.listens_for(engine, "connect")
     def _enable_sqlite_fk(dbapi_conn, _):
         cursor = dbapi_conn.cursor()

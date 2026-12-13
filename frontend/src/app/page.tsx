@@ -3,9 +3,16 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
-import { useEntries } from "@/lib/entries-store";
+import { useEntriesFeed } from "@/lib/entries-hooks";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatEntryDate } from "@/lib/utils";
-import { CATEGORY_LABELS, EntryCategory } from "@/types/entry";
+import {
+  CATEGORY_LABELS,
+  ENTRY_CATEGORIES,
+  type EntryCategory,
+  type EntryFilters,
+  type EntrySort,
+} from "@/types/entry";
 import {
   Badge,
   Button,
@@ -18,39 +25,31 @@ import {
 } from "@/components/ui";
 import { AppShell } from "@/components/layout/AppShell";
 
-type SortOption = "recent" | "rating";
-
 export default function HomePage() {
   const { data: session } = useSession();
-  const { entries, isLoading } = useEntries();
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<EntryCategory | "all">("all");
   const [minRating, setMinRating] = useState(0);
-  const [sortBy, setSortBy] = useState<SortOption>("recent");
+  const [sortBy, setSortBy] = useState<EntrySort>("recent");
+
+  // The API does the filtering. The search box waits for a pause in typing before asking.
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const filters = useMemo<EntryFilters>(
+    () => ({
+      category: selectedCategory === "all" ? undefined : selectedCategory,
+      q: debouncedSearch.trim() || undefined,
+      minRating: minRating > 0 ? minRating : undefined,
+      sort: sortBy,
+    }),
+    [selectedCategory, debouncedSearch, minRating, sortBy]
+  );
+
+  const feed = useEntriesFeed(filters);
+  const entries = feed.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = feed.data?.pages[0]?.total ?? 0;
+  const hasActiveFilters = search !== "" || selectedCategory !== "all" || minRating > 0;
 
   const firstName = session?.user?.name?.split(" ")[0] || "Explorer";
-
-  const filteredEntries = useMemo(() => {
-    return entries.filter((entry) => {
-      const matchesCategory =
-        selectedCategory === "all" || entry.category === selectedCategory;
-      const query = search.trim().toLowerCase();
-      const matchesSearch =
-        !query ||
-        entry.title.toLowerCase().includes(query) ||
-        entry.creatorOrVenue.toLowerCase().includes(query) ||
-        entry.notes.toLowerCase().includes(query);
-
-      const matchesRating = entry.rating >= minRating;
-
-      return matchesCategory && matchesSearch && matchesRating;
-    }).sort((a, b) => {
-      if (sortBy === "rating") {
-        return b.rating - a.rating || b.date.localeCompare(a.date);
-      }
-      return b.date.localeCompare(a.date);
-    });
-  }, [entries, search, selectedCategory, minRating, sortBy]);
 
   return (
     <AppShell>
@@ -75,7 +74,7 @@ export default function HomePage() {
         <div className="mt-3.5 md:max-w-lg">
           <Input
             type="search"
-            placeholder="Filter by title, creator, or venue..."
+            placeholder="Search by title, creator, venue, or notes..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search entries"
@@ -92,11 +91,11 @@ export default function HomePage() {
               variant={selectedCategory === "all" ? "accent" : "default"}
               className="cursor-pointer py-1 px-3"
             >
-              All ({entries.length})
+              All
             </Badge>
           </button>
 
-          {(Object.keys(CATEGORY_LABELS) as EntryCategory[]).map((cat) => {
+          {ENTRY_CATEGORIES.map((cat) => {
             const isSelected = selectedCategory === cat;
             return (
               <button
@@ -138,9 +137,10 @@ export default function HomePage() {
         </div>
 
         <div className="mt-2.5 flex items-center justify-between text-xs text-ink-muted">
-          <span>
-            {filteredEntries.length}{" "}
-            {filteredEntries.length === 1 ? "entry found" : "entries found"}
+          <span aria-live="polite">
+            {feed.isPending
+              ? "Loading..."
+              : `${total} ${total === 1 ? "entry found" : "entries found"}`}
           </span>
 
           <button
@@ -153,12 +153,29 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="grid grid-cols-1 gap-3.5 px-5 pt-4 md:grid-cols-2 md:px-8 lg:grid-cols-3">
-        {isLoading ? (
+      <main
+        className={`grid grid-cols-1 gap-3.5 px-5 pt-4 transition-opacity md:grid-cols-2 md:px-8 lg:grid-cols-3 ${
+          feed.isPlaceholderData ? "opacity-60" : ""
+        }`}
+        aria-busy={feed.isFetching}
+      >
+        {feed.isPending ? (
           [1, 2, 3].map((i) => (
             <div key={i} className="h-36 animate-pulse rounded-2xl bg-paper-subtle" aria-hidden />
           ))
-        ) : filteredEntries.length === 0 ? (
+        ) : feed.isError ? (
+          <Card className="mt-4 flex flex-col items-center py-10 text-center md:col-span-2 lg:col-span-3">
+            <p role="alert" className="font-serif text-base font-semibold text-ink">
+              Could not load your entries
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-ink-muted">
+              Check your connection and try again.
+            </p>
+            <Button size="sm" variant="outline" className="mt-4" onClick={() => feed.refetch()}>
+              Try again
+            </Button>
+          </Card>
+        ) : entries.length === 0 ? (
           <Card className="mt-4 flex flex-col items-center py-10 text-center md:col-span-2 lg:col-span-3">
             <p className="font-serif text-base font-semibold text-ink">
               No entries found
@@ -167,7 +184,7 @@ export default function HomePage() {
               Try clearing your search filters or log a new cultural experience in your journal.
             </p>
             <div className="mt-4 flex gap-2">
-              {(search || selectedCategory !== "all" || minRating > 0) && (
+              {hasActiveFilters && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -188,48 +205,61 @@ export default function HomePage() {
             </div>
           </Card>
         ) : (
-          filteredEntries.map((entry) => (
-            <Link key={entry.id} href={`/entries/${entry.id}`} className="block">
-              <Card className="h-full transition hover:border-brand/40 active:scale-[0.99]">
-                <CardHeader className="mb-2">
-                  <div className="flex items-center justify-between">
-                    <Badge variant={entry.category}>
-                      {CATEGORY_LABELS[entry.category]}
-                    </Badge>
-                    <time
-                      dateTime={entry.date}
-                      className="text-xs font-medium text-ink-subtle"
-                    >
-                      {formatEntryDate(entry.date)}
-                    </time>
-                  </div>
+          <>
+            {entries.map((entry) => (
+              <Link key={entry.id} href={`/entries/${entry.id}`} className="block">
+                <Card className="h-full transition hover:border-brand/40 active:scale-[0.99]">
+                  <CardHeader className="mb-2">
+                    <div className="flex items-center justify-between">
+                      <Badge variant={entry.category}>
+                        {CATEGORY_LABELS[entry.category]}
+                      </Badge>
+                      <time
+                        dateTime={entry.date}
+                        className="text-xs font-medium text-ink-subtle"
+                      >
+                        {formatEntryDate(entry.date)}
+                      </time>
+                    </div>
 
-                  <CardTitle className="mt-1.5">{entry.title}</CardTitle>
-                  {entry.creatorOrVenue && (
-                    <p className="text-xs font-medium text-ink-muted">
-                      {entry.creatorOrVenue}
+                    <CardTitle className="mt-1.5">{entry.title}</CardTitle>
+                    {entry.creatorOrVenue && (
+                      <p className="text-xs font-medium text-ink-muted">
+                        {entry.creatorOrVenue}
+                      </p>
+                    )}
+                  </CardHeader>
+
+                  <CardContent>
+                    <p className="line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                      {entry.notes}
                     </p>
-                  )}
-                </CardHeader>
 
-                <CardContent>
-                  <p className="line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                    {entry.notes}
-                  </p>
+                    <div className="mt-3 flex items-center justify-between border-t border-paper-subtle pt-2.5">
+                      <StarRating value={entry.rating} className="text-sm" />
+                      <span className="text-xs font-semibold text-ink-subtle">
+                        {entry.rating}.0 / 5
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ))}
 
-                  <div className="mt-3 flex items-center justify-between border-t border-paper-subtle pt-2.5">
-                    <StarRating value={entry.rating} className="text-sm" />
-                    <span className="text-xs font-semibold text-ink-subtle">
-                      {entry.rating}.0 / 5
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))
+            {feed.hasNextPage && (
+              <div className="flex justify-center pb-6 md:col-span-2 lg:col-span-3">
+                <Button
+                  variant="outline"
+                  onClick={() => feed.fetchNextPage()}
+                  disabled={feed.isFetchingNextPage}
+                >
+                  {feed.isFetchingNextPage ? "Loading..." : "Load more"}
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </main>
-
     </AppShell>
   );
 }

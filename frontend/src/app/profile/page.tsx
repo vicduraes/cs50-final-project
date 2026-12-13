@@ -1,20 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button, Card } from "@/components/ui";
 import { CATEGORY_STYLE } from "@/lib/category-style";
-import { useEntries } from "@/lib/entries-store";
-import { computeStats } from "@/lib/stats";
-import { CATEGORY_LABELS, EntryCategory } from "@/types/entry";
+import { useStats } from "@/lib/entries-hooks";
+import { todayISO } from "@/lib/utils";
+import { CATEGORY_LABELS, ENTRY_CATEGORIES } from "@/types/entry";
 
 function Avatar({ name, image }: { name: string; image?: string | null }) {
   const [failed, setFailed] = useState(false);
 
   if (image && !failed) {
     return (
-      // <img> simples: as fotos do Google não precisam de domínio liberado no next/image
+      // Plain <img>: Google profile photos do not need an allowed domain in next/image
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={image}
@@ -47,13 +47,14 @@ function StatCard({ value, label, tone }: { value: string; label: string; tone: 
 
 export default function ProfilePage() {
   const { data: session } = useSession();
-  const { entries, isLoading } = useEntries();
+  // `today` is the user's local date; the API uses it for "this month" and the streak.
+  // It starts empty and is filled in on the client to avoid a hydration mismatch.
+  const [today, setToday] = useState("");
+  useEffect(() => setToday(todayISO()), []);
+  const { data: stats, isError, refetch } = useStats(today);
 
   const name = session?.user?.name || "Cultural Explorer";
-  const stats = computeStats(entries);
-  const categories = Object.keys(CATEGORY_LABELS) as EntryCategory[];
-  const maxCount = Math.max(1, ...categories.map((c) => stats.byCategory[c]));
-  const placeholder = isLoading ? "–" : undefined;
+  const maxCount = Math.max(1, ...ENTRY_CATEGORIES.map((c) => stats?.byCategory[c] ?? 0));
 
   return (
     <AppShell>
@@ -69,27 +70,42 @@ export default function ProfilePage() {
 
         <div className="flex flex-col gap-5 lg:col-span-2">
           <section aria-label="Stats" className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <StatCard value={placeholder ?? String(stats.total)} label="Total entries" tone="text-brand" />
+            <StatCard value={stats ? String(stats.total) : "–"} label="Total entries" tone="text-brand" />
             <StatCard
-              value={placeholder ?? (stats.averageRating === null ? "—" : `${stats.averageRating.toFixed(1)} ★`)}
+              value={
+                stats
+                  ? stats.averageRating === null
+                    ? "—"
+                    : `${stats.averageRating.toFixed(1)} ★`
+                  : "–"
+              }
               label="Average rating"
               tone="text-accent"
             />
-            <StatCard value={placeholder ?? String(stats.thisMonth)} label="This month" tone="text-brand" />
-            <StatCard value={placeholder ?? `${stats.streak} 🔥`} label="Day streak" tone="text-accent" />
+            <StatCard value={stats ? String(stats.thisMonth) : "–"} label="This month" tone="text-brand" />
+            <StatCard value={stats ? `${stats.streak} 🔥` : "–"} label="Day streak" tone="text-accent" />
           </section>
 
           <Card>
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-muted">By category</h2>
-            {stats.total === 0 && !isLoading ? (
+            {isError ? (
+              <div className="flex items-center justify-between gap-3">
+                <p role="alert" className="text-sm text-ink-subtle">
+                  Could not load your stats.
+                </p>
+                <Button size="sm" variant="outline" onClick={() => refetch()}>
+                  Try again
+                </Button>
+              </div>
+            ) : stats && stats.total === 0 ? (
               <p className="text-sm text-ink-subtle">Log your first entry to see your stats here.</p>
             ) : (
               <ul className="flex flex-col gap-3">
-                {categories.map((cat) => {
-                  const count = stats.byCategory[cat];
+                {ENTRY_CATEGORIES.map((cat) => {
+                  const count = stats?.byCategory[cat] ?? 0;
                   return (
                     <li key={cat} className="flex items-center gap-3 text-sm">
-                      <span className="w-24 shrink-0 text-ink">
+                      <span className="w-32 shrink-0 text-ink">
                         <span aria-hidden>{CATEGORY_STYLE[cat].icon}</span> {CATEGORY_LABELS[cat]}
                       </span>
                       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-paper-subtle">
@@ -104,7 +120,7 @@ export default function ProfilePage() {
                 })}
               </ul>
             )}
-            {stats.topCategory && (
+            {stats?.topCategory && (
               <p className="mt-4 text-xs text-ink-subtle">
                 Most logged: {CATEGORY_STYLE[stats.topCategory].icon} {CATEGORY_LABELS[stats.topCategory]}
               </p>

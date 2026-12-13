@@ -3,9 +3,14 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from app.models import CultureType
+from app.models import CultureCategory
 
-Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+MAX_TITLE_LENGTH = 255
+MAX_NOTES_LENGTH = 2000
+
+Title = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TITLE_LENGTH)
+]
 
 
 # ── Auth ────────────────────────────────────────────────────────────
@@ -26,31 +31,31 @@ class UserOut(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    expires_in: int  # segundos
+    expires_in: int  # seconds
     user: UserOut
 
 
 # ── Entries ─────────────────────────────────────────────────────────
-class EntryCreate(BaseModel):
-    """Corpo de POST /entries e de PUT /entries/{id} (PUT substitui o registro inteiro)."""
+class EntryInput(BaseModel):
+    """Body of POST /entries and PUT /entries/{id} (PUT replaces the whole entry)."""
 
-    type: CultureType
+    category: CultureCategory
     title: Title
     date: dt.date
-    venue: str | None = Field(default=None, max_length=255)
-    notes: str | None = Field(default=None, max_length=5000)
+    creator_or_venue: str | None = Field(default=None, max_length=255)
+    notes: str | None = Field(default=None, max_length=MAX_NOTES_LENGTH)
     rating: int = Field(ge=1, le=5)
 
-    @field_validator("venue", "notes")
+    @field_validator("creator_or_venue", "notes")
     @classmethod
     def blank_to_none(cls, v: str | None) -> str | None:
-        # "" ou "   " viram NULL no banco, então o front não precisa tratar os dois casos
+        # "" or "   " are stored as NULL, so the frontend never has to handle both
         if v is None:
             return None
         return v.strip() or None
 
 
-class EntryOut(EntryCreate):
+class EntryOut(EntryInput):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -62,13 +67,13 @@ class EntryPage(BaseModel):
     total: int
     page: int
     limit: int
-    pages: int
 
 
 # ── Stats ───────────────────────────────────────────────────────────
 class StatsOut(BaseModel):
-    total_entries: int
-    by_type: dict[str, int]  # sempre com os 7 tipos (zero quando não há registros)
-    average_rating: float | None  # null quando o usuário não tem registros
-    current_streak: int
-    longest_streak: int
+    total: int
+    average_rating: float | None  # null when the user has no entries
+    this_month: int
+    streak: int
+    by_category: dict[str, int]  # always has every category (0 when empty)
+    top_category: CultureCategory | None  # null when the user has no entries

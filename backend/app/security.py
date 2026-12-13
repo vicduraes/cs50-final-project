@@ -6,7 +6,7 @@ from app.config import get_settings
 
 
 def create_access_token(user_id: str) -> tuple[str, int]:
-    """Gera o JWT da aplicação. Retorna (token, expires_in_segundos)."""
+    """Create the API JWT. Returns (token, expires_in_seconds)."""
     s = get_settings()
     expires_in = s.jwt_expire_minutes * 60
     now = datetime.now(timezone.utc)
@@ -19,8 +19,8 @@ def create_access_token(user_id: str) -> tuple[str, int]:
 
 
 def decode_access_token(token: str) -> str:
-    """Valida assinatura/expiração e devolve o user_id (claim `sub`).
-    Levanta jwt.PyJWTError se inválido."""
+    """Validate signature/expiry and return the user id (the `sub` claim).
+    Raises jwt.PyJWTError if the token is invalid."""
     s = get_settings()
     payload = jwt.decode(
         token, s.jwt_secret_key, algorithms=[s.jwt_algorithm],

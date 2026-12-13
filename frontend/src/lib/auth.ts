@@ -4,7 +4,7 @@ import GoogleProvider from "next-auth/providers/google";
 const API_URL =
   process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-// Mesma duração do JWT da API (JWT_EXPIRE_MINUTES = 7 dias)
+// Same lifetime as the API's JWT (JWT_EXPIRE_MINUTES = 7 days)
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 
 export const authOptions: NextAuthOptions = {
@@ -18,7 +18,7 @@ export const authOptions: NextAuthOptions = {
   pages: { signIn: "/login" },
   callbacks: {
     async jwt({ token, account }) {
-      // `account` só vem preenchido no momento do login
+      // `account` is only set at the moment of sign-in
       if (account?.id_token) {
         try {
           const res = await fetch(`${API_URL}/auth/callback`, {
@@ -27,7 +27,7 @@ export const authOptions: NextAuthOptions = {
             body: JSON.stringify({ id_token: account.id_token }),
             cache: "no-store",
           });
-          if (!res.ok) throw new Error(`API respondeu ${res.status}`);
+          if (!res.ok) throw new Error(`API responded with ${res.status}`);
           const data = await res.json();
           token.apiToken = data.access_token;
           token.apiTokenExpiresAt = Date.now() + data.expires_in * 1000;

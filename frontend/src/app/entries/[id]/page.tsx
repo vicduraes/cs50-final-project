@@ -6,14 +6,17 @@ import { useParams, useRouter } from "next/navigation";
 import { EntryForm } from "@/components/entries/EntryForm";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge, Button, Card, CardContent, ConfirmDialog, StarRating } from "@/components/ui";
-import { deleteEntry, updateEntry, useEntry } from "@/lib/entries-store";
+import { ApiError, describeError } from "@/lib/api";
+import { useDeleteEntry, useEntry, useUpdateEntry } from "@/lib/entries-hooks";
 import { formatEntryDate } from "@/lib/utils";
 import { CATEGORY_FIELDS, CATEGORY_LABELS, EntryInput } from "@/types/entry";
 
 export default function EntryDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { entry, isLoading } = useEntry(params.id);
+  const { data: entry, isPending, error: loadError, refetch } = useEntry(params.id);
+  const updateEntry = useUpdateEntry(params.id);
+  const deleteEntry = useDeleteEntry(params.id);
 
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -21,7 +24,7 @@ export default function EntryDetailPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <AppShell size="narrow">
       <div className="px-5 py-6" aria-busy="true">
@@ -35,14 +38,29 @@ export default function EntryDetailPage() {
   }
 
   if (!entry) {
+    // 404 = it does not exist (or belongs to someone else); anything else is a load failure
+    const notFound = loadError instanceof ApiError && loadError.status === 404;
     return (
       <AppShell size="narrow">
       <div className="flex min-h-[60vh] flex-col items-center justify-center px-5 text-center">
-        <p className="font-serif text-xl font-bold text-ink">Entry not found</p>
-        <p className="mt-1 text-sm text-ink-muted">It may have been deleted or the link is wrong.</p>
-        <Link href="/" className="mt-5">
-          <Button>Back to journal</Button>
-        </Link>
+        <p role="alert" className="font-serif text-xl font-bold text-ink">
+          {notFound ? "Entry not found" : "Could not load this entry"}
+        </p>
+        <p className="mt-1 text-sm text-ink-muted">
+          {notFound
+            ? "It may have been deleted or the link is wrong."
+            : "Check your connection and try again."}
+        </p>
+        <div className="mt-5 flex gap-2">
+          {!notFound && (
+            <Button variant="outline" onClick={() => refetch()}>
+              Try again
+            </Button>
+          )}
+          <Link href="/">
+            <Button>Back to journal</Button>
+          </Link>
+        </div>
       </div>
       </AppShell>
     );
@@ -54,10 +72,10 @@ export default function EntryDetailPage() {
     setIsSaving(true);
     setError(null);
     try {
-      await updateEntry(entry.id, values);
+      await updateEntry.mutateAsync(values);
       setIsEditing(false);
-    } catch {
-      setError("Could not save your changes. Please try again.");
+    } catch (error) {
+      setError(describeError(error, "Could not save your changes. Please try again."));
     } finally {
       setIsSaving(false);
     }
@@ -67,10 +85,10 @@ export default function EntryDetailPage() {
     setIsDeleting(true);
     setError(null);
     try {
-      await deleteEntry(entry.id);
+      await deleteEntry.mutateAsync();
       router.replace("/");
-    } catch {
-      setError("Could not delete this entry. Please try again.");
+    } catch (error) {
+      setError(describeError(error, "Could not delete this entry. Please try again."));
       setIsDeleting(false);
       setConfirmingDelete(false);
     }

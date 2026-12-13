@@ -1,3 +1,4 @@
+import calendar as pycalendar
 from datetime import date
 
 from fastapi import APIRouter, Depends
@@ -6,9 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import CultureEntry, CultureType, User
+from app.models import CultureCategory, CultureEntry, User
 from app.schemas import StatsOut
-from app.streaks import compute_streaks
+from app.streaks import current_streak
 
 router = APIRouter(tags=["stats"])
 
@@ -19,35 +20,52 @@ def get_stats(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Resumo do usuário: total, contagem por tipo, nota média e sequências de dias.
+    """Summary of the caller's journal.
 
-    `today` é opcional: o front pode mandar a data local do usuário (YYYY-MM-DD) para
-    a sequência não ser afetada pelo fuso horário do servidor (que roda em UTC).
+    `today` is optional: the frontend sends the user's local date (YYYY-MM-DD) so that
+    `this_month` and `streak` follow the user's time zone (the server runs in UTC).
     """
     today = today or date.today()
+    month_start = today.replace(day=1)
+    month_end = today.replace(day=pycalendar.monthrange(today.year, today.month)[1])
 
     counts = dict(
         db.execute(
-            select(CultureEntry.type, func.count())
+            select(CultureEntry.category, func.count())
             .where(CultureEntry.user_id == user.id)
-            .group_by(CultureEntry.type)
+            .group_by(CultureEntry.category)
         ).all()
     )
-    by_type = {t.value: counts.get(t, 0) for t in CultureType}
+    by_category = {c.value: counts.get(c, 0) for c in CultureCategory}
+    total = sum(by_category.values())
+
+    # Ties go to the first category in declaration order (strict ">" keeps the first)
+    top_category, best = None, 0
+    for c in CultureCategory:
+        if by_category[c.value] > best:
+            top_category, best = c, by_category[c.value]
 
     avg = db.scalar(
         select(func.avg(CultureEntry.rating)).where(CultureEntry.user_id == user.id)
     )
-
+    this_month = db.scalar(
+        select(func.count())
+        .select_from(CultureEntry)
+        .where(
+            CultureEntry.user_id == user.id,
+            CultureEntry.date >= month_start,
+            CultureEntry.date <= month_end,
+        )
+    )
     days = db.scalars(
         select(CultureEntry.date).where(CultureEntry.user_id == user.id).distinct()
     ).all()
-    current, longest = compute_streaks(days, today)
 
     return StatsOut(
-        total_entries=sum(by_type.values()),
-        by_type=by_type,
+        total=total,
         average_rating=round(float(avg), 2) if avg is not None else None,
-        current_streak=current,
-        longest_streak=longest,
+        this_month=this_month,
+        streak=current_streak(days, today),
+        by_category=by_category,
+        top_category=top_category,
     )

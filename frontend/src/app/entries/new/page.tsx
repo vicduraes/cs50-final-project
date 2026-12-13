@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EntryForm } from "@/components/entries/EntryForm";
 import { AppShell } from "@/components/layout/AppShell";
-import { createEntry } from "@/lib/entries-store";
+import { describeError } from "@/lib/api";
+import { useCreateEntry } from "@/lib/entries-hooks";
 import { todayISO } from "@/lib/utils";
 import type { EntryInput } from "@/types/entry";
 
@@ -12,19 +13,20 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function NewEntryPage() {
   const router = useRouter();
+  const createEntry = useCreateEntry();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [initialValues, setInitialValues] = useState<EntryInput | null>(null);
 
-  // Calculado no cliente (data de hoje, ou ?date=YYYY-MM-DD vindo do calendário).
+  // Computed on the client (today's date, or ?date=YYYY-MM-DD coming from the calendar).
   useEffect(() => {
     const fromQuery = new URLSearchParams(window.location.search).get("date");
     setInitialValues({
-      category: "movie",
+      category: "movies",
       title: "",
       creatorOrVenue: "",
       date: fromQuery && ISO_DATE.test(fromQuery) ? fromQuery : todayISO(),
-      rating: 0, // 0 = ainda não escolhido: a nota é obrigatória
+      rating: 0, // 0 = not chosen yet: the rating is required
       notes: "",
     });
   }, []);
@@ -33,10 +35,10 @@ export default function NewEntryPage() {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      await createEntry(values);
+      await createEntry.mutateAsync(values);
       router.push("/");
-    } catch {
-      setSubmitError("Could not save your entry. Please try again.");
+    } catch (error) {
+      setSubmitError(describeError(error, "Could not save your entry. Please try again."));
       setIsSubmitting(false);
     }
   };

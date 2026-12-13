@@ -23,14 +23,22 @@ def _uuid() -> str:
     return str(uuid.uuid4())
 
 
-class CultureType(str, enum.Enum):
-    teatro = "teatro"
-    cinema = "cinema"
-    streaming = "streaming"
-    livro = "livro"
-    exposicao = "exposicao"
-    danca = "danca"
-    outro = "outro"
+class CultureCategory(str, enum.Enum):
+    """The closed set of categories.
+
+    The same lowercase plural string is used in the database, in the API and in the
+    frontend. Declaration order matters: it is the order of `by_category` in /stats
+    and the tie-break order for `top_category`.
+    """
+
+    movies = "movies"
+    series = "series"
+    books = "books"
+    theaters = "theaters"
+    exhibitions = "exhibitions"
+    concerts = "concerts"
+    games = "games"
+    others = "others"
 
 
 class User(Base):
@@ -53,15 +61,15 @@ class CultureEntry(Base):
     __tablename__ = "culture_entries"
     __table_args__ = (
         CheckConstraint("rating BETWEEN 1 AND 5", name="ck_entry_rating_range"),
-        # Acelera o calendário e os filtros do feed (sempre filtram por usuário + data)
+        # Serves the feed, the calendar and the stats (they always filter by user + date)
         Index("ix_entries_user_date", "user_id", "date"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    type: Mapped[CultureType] = mapped_column(
+    category: Mapped[CultureCategory] = mapped_column(
         Enum(
-            CultureType,
+            CultureCategory,
             native_enum=False,
             length=20,
             values_callable=lambda e: [m.value for m in e],
@@ -69,7 +77,7 @@ class CultureEntry(Base):
     )
     title: Mapped[str] = mapped_column(String(255))
     date: Mapped[date] = mapped_column(Date)
-    venue: Mapped[str | None] = mapped_column(String(255))
+    creator_or_venue: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
     rating: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(

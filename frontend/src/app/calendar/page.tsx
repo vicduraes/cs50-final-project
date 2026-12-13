@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DayDrawer } from "@/components/calendar/DayDrawer";
 import { MonthCalendar } from "@/components/calendar/MonthCalendar";
 import { AppShell } from "@/components/layout/AppShell";
-import { Card } from "@/components/ui";
+import { Button, Card } from "@/components/ui";
 import { CATEGORY_STYLE } from "@/lib/category-style";
-import { useEntries } from "@/lib/entries-store";
-import { todayISO } from "@/lib/utils";
-import { CATEGORY_LABELS, CulturalEntry, EntryCategory } from "@/types/entry";
+import { useCalendar } from "@/lib/entries-hooks";
+import { todayISO, toMonthParam } from "@/lib/utils";
+import { CATEGORY_LABELS, ENTRY_CATEGORIES, type EntryCategory } from "@/types/entry";
 
 interface MonthCursor {
   year: number;
@@ -16,8 +16,7 @@ interface MonthCursor {
 }
 
 export default function CalendarPage() {
-  const { entries, isLoading } = useEntries();
-  // Começa nulo e é preenchido no cliente: evita divergência de hidratação com a data do build.
+  // Starts null and is filled in on the client: avoids a hydration mismatch with the build date.
   const [cursor, setCursor] = useState<MonthCursor | null>(null);
   const [today, setToday] = useState("");
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -28,17 +27,10 @@ export default function CalendarPage() {
     setToday(todayISO());
   }, []);
 
-  const entriesByDate = useMemo(() => {
-    const map: Record<string, CulturalEntry[]> = {};
-    for (const entry of entries) (map[entry.date] ??= []).push(entry);
-    return map;
-  }, [entries]);
-
-  const monthEntries = useMemo(() => {
-    if (!cursor) return {};
-    const prefix = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}-`;
-    return Object.fromEntries(Object.entries(entriesByDate).filter(([date]) => date.startsWith(prefix)));
-  }, [entriesByDate, cursor]);
+  // One request per month shown: GET /entries/calendar?month=YYYY-MM
+  const month = cursor ? toMonthParam(cursor.year, cursor.month) : "";
+  const calendar = useCalendar(month);
+  const monthEntries = useMemo(() => calendar.data ?? {}, [calendar.data]);
 
   const monthCounts = useMemo(() => {
     const counts = {} as Record<EntryCategory, number>;
@@ -66,7 +58,19 @@ export default function CalendarPage() {
 
       <main className="grid gap-5 px-5 pt-5 md:px-8 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          {!cursor || isLoading ? (
+          {calendar.isError ? (
+            <Card className="flex flex-col items-center py-10 text-center">
+              <p role="alert" className="font-serif text-base font-semibold text-ink">
+                Could not load this month
+              </p>
+              <p className="mt-1 max-w-xs text-xs text-ink-muted">
+                Check your connection and try again.
+              </p>
+              <Button size="sm" variant="outline" className="mt-4" onClick={() => calendar.refetch()}>
+                Try again
+              </Button>
+            </Card>
+          ) : !cursor || calendar.isPending ? (
             <div className="h-96 animate-pulse rounded-2xl bg-paper-subtle" aria-busy="true" />
           ) : (
             <MonthCalendar
@@ -90,7 +94,7 @@ export default function CalendarPage() {
         <Card className="h-fit">
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">Legend</h2>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5 lg:grid-cols-1">
-            {(Object.keys(CATEGORY_LABELS) as EntryCategory[]).map((cat) => (
+            {ENTRY_CATEGORIES.map((cat) => (
               <li key={cat} className="flex items-center gap-2.5 text-sm text-ink">
                 <span
                   className={`flex h-8 w-8 items-center justify-center rounded-full border text-base ${CATEGORY_STYLE[cat].cell}`}
@@ -112,7 +116,7 @@ export default function CalendarPage() {
       <DayDrawer
         open={selectedDate !== null}
         date={selectedDate}
-        entries={selectedDate ? entriesByDate[selectedDate] ?? [] : []}
+        entries={selectedDate ? monthEntries[selectedDate] ?? [] : []}
         onClose={closeDrawer}
       />
     </AppShell>
