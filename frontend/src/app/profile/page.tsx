@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, Skeleton } from "@/components/ui";
 import { CATEGORY_STYLE } from "@/lib/category-style";
 import { useStats } from "@/lib/entries-hooks";
 import { todayISO } from "@/lib/utils";
@@ -36,10 +36,24 @@ function Avatar({ name, image }: { name: string; image?: string | null }) {
   );
 }
 
-function StatCard({ value, label, tone }: { value: string; label: string; tone: string }) {
+function StatCard({
+  value,
+  label,
+  tone,
+  loading,
+}: {
+  value: string;
+  label: string;
+  tone: string;
+  loading?: boolean;
+}) {
   return (
     <Card className="text-center">
-      <span className={`font-serif text-3xl font-bold ${tone}`}>{value}</span>
+      {loading ? (
+        <Skeleton className="mx-auto h-8 w-14" />
+      ) : (
+        <span className={`font-serif text-3xl font-bold ${tone}`}>{value}</span>
+      )}
       <p className="mt-1 text-xs text-ink-muted">{label}</p>
     </Card>
   );
@@ -51,7 +65,7 @@ export default function ProfilePage() {
   // It starts empty and is filled in on the client to avoid a hydration mismatch.
   const [today, setToday] = useState("");
   useEffect(() => setToday(todayISO()), []);
-  const { data: stats, isError, refetch } = useStats(today);
+  const { data: stats, isPending: statsPending, isError, refetch } = useStats(today);
 
   const name = session?.user?.name || "Cultural Explorer";
   const maxCount = Math.max(1, ...ENTRY_CATEGORIES.map((c) => stats?.byCategory[c] ?? 0));
@@ -70,7 +84,12 @@ export default function ProfilePage() {
 
         <div className="flex flex-col gap-5 lg:col-span-2">
           <section aria-label="Stats" className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <StatCard value={stats ? String(stats.total) : "–"} label="Total entries" tone="text-brand" />
+            <StatCard
+              value={stats ? String(stats.total) : "–"}
+              label="Total entries"
+              tone="text-brand"
+              loading={statsPending}
+            />
             <StatCard
               value={
                 stats
@@ -81,14 +100,35 @@ export default function ProfilePage() {
               }
               label="Average rating"
               tone="text-accent"
+              loading={statsPending}
             />
-            <StatCard value={stats ? String(stats.thisMonth) : "–"} label="This month" tone="text-brand" />
-            <StatCard value={stats ? `${stats.streak} 🔥` : "–"} label="Day streak" tone="text-accent" />
+            <StatCard
+              value={stats ? String(stats.thisMonth) : "–"}
+              label="This month"
+              tone="text-brand"
+              loading={statsPending}
+            />
+            <StatCard
+              value={stats ? `${stats.streak} 🔥` : "–"}
+              label="Day streak"
+              tone="text-accent"
+              loading={statsPending}
+            />
           </section>
 
           <Card>
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-muted">By category</h2>
-            {isError ? (
+            {statsPending ? (
+              <ul className="flex flex-col gap-3" aria-hidden>
+                {ENTRY_CATEGORIES.map((cat) => (
+                  <li key={cat} className="flex items-center gap-3 text-sm">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-2.5 flex-1 rounded-full" />
+                    <Skeleton className="h-3 w-6" />
+                  </li>
+                ))}
+              </ul>
+            ) : isError ? (
               <div className="flex items-center justify-between gap-3">
                 <p role="alert" className="text-sm text-ink-subtle">
                   Could not load your stats.

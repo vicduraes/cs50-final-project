@@ -161,7 +161,22 @@ export default function HomePage() {
       >
         {feed.isPending ? (
           [1, 2, 3].map((i) => (
-            <div key={i} className="h-36 animate-pulse rounded-2xl bg-paper-subtle" aria-hidden />
+            // One pulsing wrapper per card (keeps a single, consistent pulse instead of
+            // many small ones) shaped like a real entry card, for a calmer loading state.
+            <Card key={i} aria-hidden className="h-full animate-pulse">
+              <div className="flex items-center justify-between">
+                <div className="h-5 w-16 rounded-full bg-paper-subtle" />
+                <div className="h-3 w-14 rounded bg-paper-subtle" />
+              </div>
+              <div className="mt-2.5 h-5 w-3/4 rounded bg-paper-subtle" />
+              <div className="mt-2 h-3 w-1/2 rounded bg-paper-subtle" />
+              <div className="mt-4 h-3 w-full rounded bg-paper-subtle" />
+              <div className="mt-1.5 h-3 w-5/6 rounded bg-paper-subtle" />
+              <div className="mt-4 flex items-center justify-between border-t border-paper-subtle pt-2.5">
+                <div className="h-4 w-20 rounded bg-paper-subtle" />
+                <div className="h-3 w-10 rounded bg-paper-subtle" />
+              </div>
+            </Card>
           ))
         ) : feed.isError ? (
           <Card className="mt-4 flex flex-col items-center py-10 text-center md:col-span-2 lg:col-span-3">
