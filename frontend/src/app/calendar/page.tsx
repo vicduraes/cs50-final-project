@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DayDrawer } from "@/components/calendar/DayDrawer";
 import { MonthCalendar } from "@/components/calendar/MonthCalendar";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, Skeleton } from "@/components/ui";
 import { CATEGORY_STYLE } from "@/lib/category-style";
 import { useCalendar } from "@/lib/entries-hooks";
 import { todayISO, toMonthParam } from "@/lib/utils";
@@ -13,6 +13,30 @@ import { CATEGORY_LABELS, ENTRY_CATEGORIES, type EntryCategory } from "@/types/e
 interface MonthCursor {
   year: number;
   month: number; // 0-11
+}
+
+/** Shaped like MonthCalendar's own header and 7-column grid, so the page does not jump. */
+function MonthCalendarSkeleton() {
+  return (
+    <section aria-busy="true" className="rounded-2xl border border-paper-border bg-paper-surface p-4 shadow-card md:p-6">
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <Skeleton className="h-6 w-36" />
+          <Skeleton className="mt-2 h-3 w-24" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Skeleton className="h-7 w-14 rounded-lg" />
+          <Skeleton className="h-7 w-8 rounded-lg" />
+          <Skeleton className="h-7 w-8 rounded-lg" />
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5 md:gap-2">
+        {Array.from({ length: 35 }, (_, i) => (
+          <Skeleton key={i} className="aspect-square rounded-full" />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export default function CalendarPage() {
@@ -31,6 +55,8 @@ export default function CalendarPage() {
   const month = cursor ? toMonthParam(cursor.year, cursor.month) : "";
   const calendar = useCalendar(month);
   const monthEntries = useMemo(() => calendar.data ?? {}, [calendar.data]);
+
+  const isLoadingMonth = !cursor || calendar.isPending;
 
   const monthCounts = useMemo(() => {
     const counts = {} as Record<EntryCategory, number>;
@@ -71,7 +97,7 @@ export default function CalendarPage() {
               </Button>
             </Card>
           ) : !cursor || calendar.isPending ? (
-            <div className="h-96 animate-pulse rounded-2xl bg-paper-subtle" aria-busy="true" />
+            <MonthCalendarSkeleton />
           ) : (
             <MonthCalendar
               year={cursor.year}
@@ -103,7 +129,11 @@ export default function CalendarPage() {
                   {CATEGORY_STYLE[cat].icon}
                 </span>
                 <span className="flex-1">{CATEGORY_LABELS[cat]}</span>
-                <span className="text-xs font-semibold text-ink-subtle">{monthCounts[cat] ?? 0}</span>
+                {isLoadingMonth ? (
+                  <Skeleton className="h-3 w-4" />
+                ) : (
+                  <span className="text-xs font-semibold text-ink-subtle">{monthCounts[cat] ?? 0}</span>
+                )}
               </li>
             ))}
           </ul>
