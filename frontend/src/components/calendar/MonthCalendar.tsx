@@ -119,9 +119,6 @@ export function MonthCalendar({
                   <span className="text-lg leading-none md:text-2xl" aria-hidden>
                     {style?.icon}
                   </span>
-                  <span className="absolute left-1.5 top-0.5 text-[10px] font-semibold text-ink/60 md:left-2.5 md:top-1.5 md:text-xs">
-                    {day}
-                  </span>
                   {dayEntries.length > 1 && (
                     <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[10px] font-bold text-white">
                       {dayEntries.length}

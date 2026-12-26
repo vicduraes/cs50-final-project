@@ -149,8 +149,11 @@ export default function ProfilePage() {
                         <span aria-hidden>{CATEGORY_STYLE[cat].icon}</span> {CATEGORY_LABELS[cat]}
                       </span>
                       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-paper-subtle">
+                        {/* maxCount is the count of the "most logged" category (see above),
+                            so that category's bar always reaches 100% and the rest scale
+                            relative to it; the transition animates the bar as stats change. */}
                         <div
-                          className={`h-full rounded-full ${CATEGORY_STYLE[cat].bar}`}
+                          className={`h-full rounded-full transition-[width] duration-500 ease-out ${CATEGORY_STYLE[cat].bar}`}
                           style={{ width: `${(count / maxCount) * 100}%` }}
                         />
                       </div>

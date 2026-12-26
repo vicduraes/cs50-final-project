@@ -62,6 +62,29 @@ describe('initial values', () => {
     render(<NewEntryPage />);
     expect(await dateField()).toHaveValue(TODAY);
   });
+
+  it('preselects the category from ?category= (e.g. the Journal filter with no entries yet)', async () => {
+    window.history.pushState({}, '', '/entries/new?category=books');
+    render(<NewEntryPage />);
+    expect(await screen.findByRole('button', { name: 'Books' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByLabelText('Book title')).toBeInTheDocument();
+  });
+
+  it.each(['unknown', 'Movies', '', 'movie', 'cinema'])(
+    'falls back to Movies for an invalid ?category=%s',
+    async (value) => {
+      window.history.pushState({}, '', `/entries/new?category=${value}`);
+      render(<NewEntryPage />);
+      expect(await screen.findByRole('button', { name: 'Movies' })).toHaveAttribute('aria-pressed', 'true');
+    }
+  );
+
+  it('combines ?date= and ?category= from the same link', async () => {
+    window.history.pushState({}, '', '/entries/new?date=2026-11-03&category=concerts');
+    render(<NewEntryPage />);
+    expect(await screen.findByRole('button', { name: 'Concerts' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByLabelText('Attended on')).toHaveValue('2026-11-03');
+  });
 });
 
 describe('saving', () => {
