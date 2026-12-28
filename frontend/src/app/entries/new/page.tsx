@@ -7,7 +7,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { describeError } from "@/lib/api";
 import { useCreateEntry } from "@/lib/entries-hooks";
 import { todayISO } from "@/lib/utils";
-import type { EntryInput } from "@/types/entry";
+import { isEntryCategory, type EntryInput } from "@/types/entry";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -18,14 +18,17 @@ export default function NewEntryPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [initialValues, setInitialValues] = useState<EntryInput | null>(null);
 
-  // Computed on the client (today's date, or ?date=YYYY-MM-DD coming from the calendar).
+  // Computed on the client: today's date (or ?date=YYYY-MM-DD from the calendar), and the
+  // category (or ?category= from a Journal filter, e.g. "Movies" with none logged yet).
   useEffect(() => {
-    const fromQuery = new URLSearchParams(window.location.search).get("date");
+    const params = new URLSearchParams(window.location.search);
+    const dateParam = params.get("date");
+    const categoryParam = params.get("category");
     setInitialValues({
-      category: "movies",
+      category: categoryParam && isEntryCategory(categoryParam) ? categoryParam : "movies",
       title: "",
       creatorOrVenue: "",
-      date: fromQuery && ISO_DATE.test(fromQuery) ? fromQuery : todayISO(),
+      date: dateParam && ISO_DATE.test(dateParam) ? dateParam : todayISO(),
       rating: 0, // 0 = not chosen yet: the rating is required
       notes: "",
     });

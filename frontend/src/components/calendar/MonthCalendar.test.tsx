@@ -119,6 +119,23 @@ describe('days with entries', () => {
     setup();
     expect(screen.getByText('0 entries this month')).toBeInTheDocument();
   });
+
+  it('hides the day number when the icon is shown (icon + number was crowded), but keeps it for empty days', () => {
+    setup({}, entries);
+    const busyDay = day(/November 10, 2026/);
+    expect(within(busyDay).getByText(CATEGORY_STYLE.movies.icon)).toBeInTheDocument();
+    expect(within(busyDay).queryByText('10')).not.toBeInTheDocument();
+
+    const emptyDay = day(/^Sunday, November 15, 2026$/);
+    expect(within(emptyDay).getByText('15')).toBeInTheDocument();
+  });
+
+  it('still keeps the count badge on a busy day once the day number is gone', () => {
+    setup({}, entries);
+    const busyDay = day(/November 21, 2026, 2 entries/);
+    expect(within(busyDay).queryByText('21')).not.toBeInTheDocument();
+    expect(within(busyDay).getByText('2')).toBeInTheDocument(); // the entry-count badge
+  });
 });
 
 describe('today and selection', () => {

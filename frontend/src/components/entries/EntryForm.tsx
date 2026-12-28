@@ -10,7 +10,7 @@ import {
   MAX_TITLE_LENGTH,
 } from "@/types/entry";
 import { Badge, Button, Input, StarRating, Textarea } from "@/components/ui";
-import { cn } from "@/lib/utils";
+import { cn, containsAsciiArt, isValidISODate } from "@/lib/utils";
 
 type FieldErrors = Partial<Record<"title" | "date" | "rating" | "notes", string>>;
 
@@ -24,11 +24,20 @@ interface EntryFormProps {
 
 function validate(values: EntryInput): FieldErrors {
   const errors: FieldErrors = {};
+
   if (!values.title.trim()) errors.title = "Give this entry a title.";
   else if (values.title.length > MAX_TITLE_LENGTH) errors.title = `Max ${MAX_TITLE_LENGTH} characters.`;
+
   if (!values.date) errors.date = "Pick a date.";
-  if (values.rating < 1 || values.rating > 5) errors.rating = "Choose a rating from 1 to 5.";
+  else if (!isValidISODate(values.date)) errors.date = "Enter a valid date (4-digit year).";
+
+  if (!Number.isInteger(values.rating) || values.rating < 1 || values.rating > 5) {
+    errors.rating = "Choose a rating from 1 to 5.";
+  }
+
   if (values.notes.length > MAX_NOTES_LENGTH) errors.notes = `Max ${MAX_NOTES_LENGTH} characters.`;
+  else if (containsAsciiArt(values.notes)) errors.notes = "ASCII art isn't allowed in notes.";
+
   return errors;
 }
 

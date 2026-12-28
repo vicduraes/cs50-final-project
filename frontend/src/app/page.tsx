@@ -51,6 +51,12 @@ export default function HomePage() {
 
   const firstName = session?.user?.name?.split(" ")[0] || "Explorer";
 
+  // Carries the active category filter into the "new entry" form, so creating the first
+  // entry of an empty category (e.g. filtering by Movies with none logged yet) starts
+  // with that category already selected instead of defaulting back to Movies.
+  const newEntryHref =
+    selectedCategory === "all" ? "/entries/new" : `/entries/new?category=${selectedCategory}`;
+
   return (
     <AppShell>
       <header className="sticky top-0 z-10 border-b border-paper-border bg-paper/95 px-5 pb-4 pt-6 backdrop-blur md:px-8">
@@ -64,7 +70,7 @@ export default function HomePage() {
             </h1>
           </div>
 
-          <Link href="/entries/new">
+          <Link href={newEntryHref}>
             <Button size="sm" variant="primary">
               + New
             </Button>
@@ -212,7 +218,7 @@ export default function HomePage() {
                   Clear filters
                 </Button>
               )}
-              <Link href="/entries/new">
+              <Link href={newEntryHref}>
                 <Button size="sm" variant="primary">
                   Create entry
                 </Button>

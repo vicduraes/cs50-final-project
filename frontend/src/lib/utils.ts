@@ -58,3 +58,32 @@ export function toISODateParts(year: number, monthIndex: number, day: number): s
 export function toMonthParam(year: number, monthIndex: number): string {
   return `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
 }
+
+/**
+ * True for a real calendar date written as YYYY-MM-DD, with the year exactly 4 digits
+ * ("2026-02-30" and "2026-13-01" are not real dates, and "20266-11-08" is not this shape).
+ */
+export function isValidISODate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  // An impossible day rolls over (Feb 30 -> Mar 2); a real date comes back unchanged.
+  return dateToISO(parseISODate(text)) === text;
+}
+
+/**
+ * True when `text` has 3 or more CONSECUTIVE lines made only of symbols and punctuation
+ * (no letters or digits) — the shape of a hand-drawn ASCII picture. A single separator
+ * line ("----") or an occasional emoji does not trigger it; a picture built line by line
+ * does.
+ */
+export function containsAsciiArt(text: string): boolean {
+  const isArtLine = (line: string) => {
+    const trimmed = line.trim();
+    return trimmed.length >= 3 && !/[\p{L}\p{N}]/u.test(trimmed);
+  };
+  let consecutive = 0;
+  for (const line of text.split(/\r?\n/)) {
+    consecutive = isArtLine(line) ? consecutive + 1 : 0;
+    if (consecutive >= 3) return true;
+  }
+  return false;
+}

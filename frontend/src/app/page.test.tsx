@@ -63,6 +63,19 @@ describe('header', () => {
     render(<HomePage />);
     expect(screen.getByRole('link', { name: '+ New' })).toHaveAttribute('href', '/entries/new');
   });
+
+  it('carries the selected category filter into the new entry link, so the first entry of an empty category starts preselected', async () => {
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.click(screen.getByRole('button', { name: 'Movies' }));
+    expect(screen.getByRole('link', { name: '+ New' })).toHaveAttribute('href', '/entries/new?category=movies');
+
+    await user.click(screen.getByRole('button', { name: 'Books' }));
+    expect(screen.getByRole('link', { name: '+ New' })).toHaveAttribute('href', '/entries/new?category=books');
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('link', { name: '+ New' })).toHaveAttribute('href', '/entries/new');
+  });
 });
 
 describe('filters are sent to the API', () => {
@@ -182,6 +195,13 @@ describe('states of the list', () => {
     expect(screen.getByText('No entries found')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Create entry' })).toHaveAttribute('href', '/entries/new');
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('the "Create entry" link carries the active category, e.g. filtering by Movies with none logged yet', async () => {
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.click(screen.getByRole('button', { name: 'Movies' }));
+    expect(screen.getByRole('link', { name: 'Create entry' })).toHaveAttribute('href', '/entries/new?category=movies');
   });
 
   it('an empty result WITH filters offers to clear them, and clearing resets everything', async () => {

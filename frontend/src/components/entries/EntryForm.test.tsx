@@ -134,6 +134,52 @@ describe('validation', () => {
     expect(screen.getByText('Choose a rating from 1 to 5.')).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it('a non-integer rating (not reachable through the stars, but defended against) is invalid', async () => {
+    const { user, onSubmit } = setup({ initialValues: { ...EMPTY, title: 'Dune', rating: 3.5 } });
+    await submit(user);
+    expect(screen.getByText('Choose a rating from 1 to 5.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('a year of more than 4 digits is not a valid date', async () => {
+    const { user, onSubmit } = setup({ initialValues: { ...EMPTY, title: 'Dune', rating: 3 } });
+    fireEvent.change(screen.getByLabelText('Watched on'), { target: { value: '20266-11-08' } });
+    await submit(user);
+    expect(screen.getByText('Enter a valid date (4-digit year).')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('a date that does not exist (e.g. a 31st of a 30-day month) is rejected', async () => {
+    const { user, onSubmit } = setup({ initialValues: { ...EMPTY, title: 'Dune', rating: 3, date: '2026-11-31' } });
+    await submit(user);
+    expect(screen.getByText('Enter a valid date (4-digit year).')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('does not allow ASCII art in the notes', async () => {
+    const { user, onSubmit } = setup({ initialValues: { ...EMPTY, title: 'Dune', rating: 3 } });
+    type('Notes & reflections', '┌─────┐\n│ ♪♫♪ │\n└─────┘');
+    await submit(user);
+    expect(screen.getByText("ASCII art isn't allowed in notes.")).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('notes with real text, including the occasional symbol or emoji, are fine', async () => {
+    const { user, onSubmit } = setup({ initialValues: { ...EMPTY, title: 'Dune', rating: 3 } });
+    type('Notes & reflections', 'Loved it 🎬 --- would recommend!');
+    await submit(user);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('the notes length error takes priority over the ASCII art check', async () => {
+    const { user, onSubmit } = setup({ initialValues: { ...EMPTY, title: 'Dune', rating: 3 } });
+    type('Notes & reflections', '-'.repeat(MAX_NOTES_LENGTH + 1));
+    await submit(user);
+    expect(screen.getByText(`Max ${MAX_NOTES_LENGTH} characters.`)).toBeInTheDocument();
+    expect(screen.queryByText("ASCII art isn't allowed in notes.")).not.toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });
 
 describe('submitting', () => {
