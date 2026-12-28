@@ -13,7 +13,7 @@ The project is architected as a decoupled full-stack monorepo pairing a **Next.j
 ## Core Features
 
 - **Google OAuth 2.0 Authentication & Route Protection:** Seamless sign-in via Google using NextAuth.js on the front-end and cryptographic Google ID token verification paired with signed HS256 JWT bearer tokens on the FastAPI back-end. Unauthenticated requests are automatically intercepted and redirected to `/login` by Next.js Middleware.
-- **Chronological Journal Feed & Live Filtering:** Browse all logged cultural experiences sorted by recency or highest rating, filter dynamically by category (`movie`, `book`, `theater`, `exhibition`, `concert`), and search across titles, creators/venues, and personal notes using a debounced search input.
+- **Chronological Journal Feed & Live Filtering:** Browse all logged cultural experiences sorted by recency or highest rating, filter dynamically by category (`movie`, `book`, `theater`, `exhibition`, `concert`, `series`, `games`, and `others`), and search across titles, creators/venues, and personal notes using a debounced search input.
 - **Full CRUD Cultural Logging:** Create, inspect, edit, and delete cultural entries featuring category badges, completion dates, 1-to-5 star ratings, creator or venue metadata, and multi-paragraph personal notes.
 - **Interactive Monthly Calendar:** Explore cultural activity across a monthly calendar grid where active days display category indicators and open a day-specific drawer (`DayDrawer`) listing every experience logged on that date.
 - **Personal Statistics & Activity Streaks:** Track total logged entries, average ratings, per-category counts, and consecutive logging streaks directly from the user profile screen.
@@ -138,4 +138,4 @@ Run the front-end test suite:
 npx vitest run
 ```
 
-Open `http://localhost:3000` in your browser to sign in with Google and start logging your cultural journal.
+Open `https://cs50-final-project-three.vercel.app/` in your browser to sign in with Google and start logging your cultural journal.
